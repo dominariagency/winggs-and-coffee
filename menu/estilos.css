@@ -414,6 +414,16 @@ button { font: inherit; color: inherit; }
   box-shadow: var(--sombra);
 }
 
+/* ---------- Sello de Netlify ----------
+   El plan gratis de Netlify mete en la página un sello fijo "Powered by Netlify" abajo a la
+   derecha (iframe#nl-badge-frame, ~40 px de alto a 18 px del borde) que no se puede quitar.
+   En el celular tapaba el total de la barra del carrito y se robaba los toques: si el sello
+   aparece, la barra, los mensajes y el pie suben. Sin sello (localhost, otro hosting) no cambia nada. */
+body:has(> #nl-badge-frame) .barra-carrito { bottom: calc(72px + env(safe-area-inset-bottom)); }
+body:has(> #nl-badge-frame) .toast { bottom: calc(144px + env(safe-area-inset-bottom)); }
+body:has(> #nl-badge-frame) .pie { padding-bottom: 80px; }
+body.con-barra:has(> #nl-badge-frame) { padding-bottom: 160px; }
+
 /* En computador, el menú se ve como una columna de celular centrada. */
 @media (min-width: 700px) {
   html { background: #f3ebe4; }

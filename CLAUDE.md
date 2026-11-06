@@ -3,7 +3,8 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Estado actual
-- **Pieza A (menú web + pedido en borrador): terminada** el 6-nov-2026. Falta publicarla en Netlify.
+- **Pieza A (menú web + pedido en borrador): terminada y publicada** el 6-nov-2026 en
+  https://demo-wings.netlify.app/ (link de una mesa: `https://demo-wings.netlify.app/?mesa=5`).
 - Siguiente: **pieza B** (bot de mesas en Telegram).
 
 ## Qué es
@@ -48,6 +49,7 @@ Un agente por flujo, cada uno con su propio contexto.
 - `npm run menu` → sirve `menu/` en http://localhost:3000 (abrir con `?mesa=5`). Desde el celular en la misma WiFi: `http://192.168.0.112:3000/?mesa=5`.
 - `npm test` → pruebas de la lógica de la página (`pruebas/*.test.mjs`, sin red).
 - `npm run test:pedido` → pruebas contra n8n real (`pruebas/integracion/`). Crean borradores reales en las mesas 9 a 11 y gastan ~20 llamadas de Airtable: no correrlas en bucle (el tope de 3 borradores por mesa por hora y el freno de 10 pedidos/min las harían fallar).
+- `npm run test:publicada` → después de cada publicación: revisa que lo publicado sea igual a `menu/` y que desde ese dominio se llegue a n8n (CORS + ngrok). No crea borradores.
 - Una sola prueba: `node --test --test-name-pattern="precios" pruebas/integracion/pedido.test.mjs`.
 - No hay compilación: la página es HTML + JS (módulos ES) sin frameworks.
 
@@ -63,7 +65,7 @@ Un agente por flujo, cada uno con su propio contexto.
   - `Wings · Setup 1/2/3`: de un solo uso, apagados.
 - **Airtable** (cuenta Empresa IA): base `app9xEZlxsrLvMmT5`; credencial en n8n "Airtable Demo Wings" (`SSeV7gQV2Mfd0nPR`). Tablas: Platos `tblrIaUZGkiZLqv9X`, Pedidos `tblFk9PsUDCs7B8YG`, Líneas de pedido `tblSFASQIFJI178sb`.
 - **Telegram** (demo): bot `@mesasdemowingsbot`; credencial en n8n "Telegram mesasdemowings" (`deD3eCWZQsAeJ0p5`).
-- **Netlify** (página publicada, cuenta Empresa IA): plan gratis de 300 créditos y cada publicación gasta 15 → publicar solo al cerrar piezas.
+- **Netlify** (cuenta Empresa IA): proyecto `demo-wings` → https://demo-wings.netlify.app/. No está conectado a git: Mai publica arrastrando la carpeta `menu` en la pestaña Deploys del proyecto. Plan gratis de 300 créditos y cada publicación gasta 15 → publicar solo al cerrar piezas, y luego correr `npm run test:publicada`.
 
 ## Contrato página ↔ n8n
 - `GET wings/menu` → `{ ok, categorias[], platos[{ id, nombre, categoria, descripcion, ingredientes, alergenos[], precio, foto, foto_grande, agotado }] }`. Sale de una copia en n8n de máximo 2 minutos; el encabezado `X-Menu-Origen` dice `copia`, `airtable` o `respaldo` (Airtable falló y se sirvió la última copia).
@@ -81,6 +83,7 @@ Un agente por flujo, cada uno con su propio contexto.
 - n8n 2.x tiene borrador y versión publicada: después de cambiar un flujo por API, confirmarlo con `n8n_get_workflow` mode "active". Si se activa un flujo y se llama en el mismo instante, da 404.
 - Desde el mismo PC, `192.168.0.112:5678` no responde; desde el celular en la WiFi, sí.
 - ngrok gratis: el `fetch` necesita el encabezado `ngrok-skip-browser-warning` (la página lo agrega sola).
+- Netlify gratis mete en el HTML un comentario y un sello fijo "Powered by Netlify" abajo a la derecha (`iframe#nl-badge-frame`) que no se puede quitar sin plan pago. En el celular tapaba el total de la barra del carrito: `estilos.css` sube la barra, los mensajes y el pie cuando el sello aparece (`body:has(> #nl-badge-frame)`). Cada publicación dispara una captura de Netlify (HeadlessChrome) que pide el menú a n8n.
 
 ## Reglas de diseño (no negociables)
 - El pedido viaja como **datos estructurados** (ids de plato, cantidades, notas), nunca interpretado por la IA desde texto libre.
@@ -100,7 +103,7 @@ Un agente por flujo, cada uno con su propio contexto.
 - Menú real: platos, precios, fotos, ingredientes, alérgenos. Nombre, logo y colores del restaurante.
 - Número de mesas por piso (hoy ficticio 1–12; las mesas 9–12 se usan en las pruebas).
 - Quién estará frente a la pantalla de recepción.
-- Costo mensual en producción: servidor para n8n y plan de Airtable (el gratis no alcanza), o cambiar de base.
+- Costo mensual en producción: servidor para n8n y plan de Airtable (el gratis no alcanza), o cambiar de base; hosting de la página sin el sello de Netlify.
 - Propuesta, precio y mensualidad para el cliente.
 - Recetas con cantidades (solo fase de inventario).
 - Para producción: proveedor/conexión de WhatsApp; contadores contra abusos que resistan concurrencia; limpieza de borradores viejos (pieza B); no exponer en la página el dominio ngrok que comparten los otros flujos de Mai.

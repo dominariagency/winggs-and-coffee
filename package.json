@@ -6,6 +6,7 @@
   "scripts": {
     "menu": "npx --yes serve@14 menu -l 3000 -n",
     "test": "node --test pruebas/*.test.mjs",
-    "test:pedido": "node --test --test-concurrency=1 pruebas/integracion/*.test.mjs"
+    "test:pedido": "node --test --test-concurrency=1 pruebas/integracion/*.test.mjs",
+    "test:publicada": "node --test pruebas/publicada/*.test.mjs"
   }
 }
