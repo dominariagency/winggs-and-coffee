@@ -350,8 +350,9 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--borde);
   border-radius: 10px;
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 1rem; /* 16 px o más: así el iPhone no acerca la pantalla al escribir */
 }
+.linea__notas:disabled, .linea__quitar:disabled { opacity: 0.5; }
 .linea__quitar {
   padding: 6px;
   border: 0;

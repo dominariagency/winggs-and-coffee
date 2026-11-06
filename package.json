@@ -5,6 +5,7 @@
   "description": "Pedidos por QR para restaurante (demo de Dominari): menú web + n8n + Airtable",
   "scripts": {
     "menu": "npx --yes serve@14 menu -l 3000 -n",
-    "test": "node --test pruebas/*.test.mjs"
+    "test": "node --test pruebas/*.test.mjs",
+    "test:pedido": "node --test --test-concurrency=1 pruebas/integracion/*.test.mjs"
   }
 }

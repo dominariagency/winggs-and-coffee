@@ -15,6 +15,7 @@ import {
   revisarCarrito,
   armarPedido,
   armarLinkChat,
+  elegirUrlN8n,
   normalizarCarrito,
 } from '../menu/logica.js';
 
@@ -50,22 +51,35 @@ test('limpiarNotas quita espacios de sobra y corta el largo', () => {
 });
 
 test('agregarAlCarrito junta el mismo plato con las mismas notas', () => {
-  let c = agregarAlCarrito([], ID_A, 2, 'sin cebolla');
-  c = agregarAlCarrito(c, ID_A, 1, '  sin  cebolla ');
-  assert.deepEqual(c, [{ plato_id: ID_A, cantidad: 3, notas: 'sin cebolla' }]);
-  c = agregarAlCarrito(c, ID_A, 1, '');
-  assert.equal(c.length, 2, 'con otras notas va en otra línea');
+  let r = agregarAlCarrito([], ID_A, 2, 'sin cebolla');
+  assert.equal(r.agregadas, 2);
+  r = agregarAlCarrito(r.carrito, ID_A, 1, '  sin  cebolla ');
+  assert.equal(r.agregadas, 1);
+  assert.deepEqual(r.carrito, [{ plato_id: ID_A, cantidad: 3, notas: 'sin cebolla' }]);
+  r = agregarAlCarrito(r.carrito, ID_A, 1, '');
+  assert.equal(r.carrito.length, 2, 'con otras notas va en otra línea');
 });
 
-test('agregarAlCarrito respeta los límites', () => {
-  let c = agregarAlCarrito([], ID_A, 50, '');
-  assert.equal(c[0].cantidad, LIMITES.cantidad);
-  c = agregarAlCarrito(c, ID_A, 5, '');
-  assert.equal(c[0].cantidad, LIMITES.cantidad);
+test('agregarAlCarrito dice cuántas unidades sumó de verdad al llegar al máximo', () => {
+  let r = agregarAlCarrito([], ID_A, 50, '');
+  assert.equal(r.carrito[0].cantidad, LIMITES.cantidad);
+  assert.equal(r.agregadas, LIMITES.cantidad);
 
-  let lleno = [];
-  for (let i = 0; i < LIMITES.lineas; i++) lleno = agregarAlCarrito(lleno, ID_A, 1, `nota ${i}`);
-  assert.equal(agregarAlCarrito(lleno, ID_A, 1, 'una más'), null);
+  r = agregarAlCarrito([{ plato_id: ID_A, cantidad: 18, notas: '' }], ID_A, 5, '');
+  assert.equal(r.carrito[0].cantidad, 20);
+  assert.equal(r.agregadas, 2, 'de 18 solo caben 2 más');
+
+  const lleno = [{ plato_id: ID_A, cantidad: 20, notas: '' }];
+  r = agregarAlCarrito(lleno, ID_A, 1, '');
+  assert.equal(r.agregadas, 0);
+  assert.equal(r.carrito, lleno, 'si no suma nada, el carrito no cambia');
+});
+
+test('agregarAlCarrito devuelve null si ya no caben más platos distintos', () => {
+  let c = [];
+  for (let i = 0; i < LIMITES.lineas; i++) c = agregarAlCarrito(c, ID_A, 1, `nota ${i}`).carrito;
+  assert.equal(c.length, LIMITES.lineas);
+  assert.equal(agregarAlCarrito(c, ID_A, 1, 'una más'), null);
 });
 
 test('cambiarCantidad, quitarLinea y cambiarNotas', () => {
@@ -107,6 +121,14 @@ test('armarLinkChat arma los links de Telegram y WhatsApp', () => {
     armarLinkChat({ canal: 'whatsapp', whatsappNumero: '573001234567' }, 'A7F3', 5),
     'https://wa.me/573001234567?text=Pedido%20A7F3%20-%20Mesa%205',
   );
+});
+
+test('elegirUrlN8n usa el mismo equipo en local y la dirección pública al estar publicada', () => {
+  const config = { n8n: null, n8nPublico: 'https://ejemplo.ngrok-free.dev/webhook/' };
+  assert.equal(elegirUrlN8n(config, 'localhost', 'http:'), 'http://localhost:5678/webhook');
+  assert.equal(elegirUrlN8n(config, '192.168.0.112', 'http:'), 'http://192.168.0.112:5678/webhook');
+  assert.equal(elegirUrlN8n(config, 'demo-wings.netlify.app', 'https:'), 'https://ejemplo.ngrok-free.dev/webhook');
+  assert.equal(elegirUrlN8n({ ...config, n8n: 'https://otro.com/webhook' }, 'localhost', 'http:'), 'https://otro.com/webhook');
 });
 
 test('normalizarCarrito descarta datos dañados guardados en el celular', () => {

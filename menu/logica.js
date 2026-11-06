@@ -37,17 +37,21 @@ function limitarCantidad(cantidad) {
   return Math.min(LIMITES.cantidad, Math.max(1, Math.trunc(Number(cantidad)) || 1));
 }
 
-// Agrega un plato. Si ya está con las mismas notas, suma la cantidad.
-// Devuelve el carrito nuevo, o null si ya no caben más platos distintos.
+// Agrega un plato. Si ya está con las mismas notas, suma la cantidad (sin pasar del máximo).
+// Devuelve { carrito, agregadas } con las unidades que de verdad se sumaron (puede ser 0),
+// o null si ya no caben más platos distintos.
 export function agregarAlCarrito(carrito, platoId, cantidad, notas) {
   const limpias = limpiarNotas(notas);
   const cant = limitarCantidad(cantidad);
   const i = carrito.findIndex((l) => l.plato_id === platoId && l.notas === limpias);
   if (i >= 0) {
-    return carrito.map((l, j) => (j === i ? { ...l, cantidad: Math.min(LIMITES.cantidad, l.cantidad + cant) } : l));
+    const antes = carrito[i].cantidad;
+    const despues = Math.min(LIMITES.cantidad, antes + cant);
+    if (despues === antes) return { carrito, agregadas: 0 };
+    return { carrito: carrito.map((l, j) => (j === i ? { ...l, cantidad: despues } : l)), agregadas: despues - antes };
   }
   if (carrito.length >= LIMITES.lineas) return null;
-  return [...carrito, { plato_id: platoId, cantidad: cant, notas: limpias }];
+  return { carrito: [...carrito, { plato_id: platoId, cantidad: cant, notas: limpias }], agregadas: cant };
 }
 
 // Suma o resta unidades. Si llega a 0, la línea se quita.
@@ -111,6 +115,15 @@ export function armarLinkChat(config, codigo, mesa) {
     return `https://wa.me/${config.whatsappNumero}?text=${encodeURIComponent(`Pedido ${codigo} - Mesa ${mesa}`)}`;
   }
   return null;
+}
+
+// A qué dirección de n8n habla la página:
+// - abierta en el PC o por la WiFi de la casa → el mismo equipo, puerto 5678;
+// - publicada (Netlify u otro dominio) → la dirección pública de n8n (ngrok).
+export function elegirUrlN8n(config, hostname, protocolo) {
+  const local = /^(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.test(hostname);
+  const base = config.n8n || (local ? `${protocolo}//${hostname}:5678/webhook` : config.n8nPublico);
+  return String(base || '').replace(/\/+$/, '');
 }
 
 // Limpia un carrito guardado en el celular (puede venir dañado o de una versión vieja).

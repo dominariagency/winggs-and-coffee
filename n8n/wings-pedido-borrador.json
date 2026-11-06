@@ -1,0 +1,280 @@
+{
+  "name": "Wings · Pedido borrador (POST)",
+  "settings": { "executionOrder": "v1", "timezone": "America/Bogota" },
+  "nodes": [
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000001",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, -380],
+      "parameters": {
+        "content": "## Pedido borrador desde la página\n`POST /webhook/wings/pedido` con `{ mesa, items: [{ plato_id, cantidad, notas }] }`\n\n1. Valida (la web nunca manda precios; si los manda, se ignoran).\n2. Revisa códigos en uso y el tope de **3 borradores por mesa** en la última hora.\n3. Recalcula precios con Airtable y revisa agotados.\n4. Guarda el pedido en **borrador** en 1 solo registro (platos en *Líneas JSON*). Las *Líneas de pedido* se crean al confirmar en el chat (pieza B).\n\nResponde `{ ok, codigo, mesa, total, items }` o `{ ok: false, error, mensaje, platos }`.\nGasta 3 llamadas de Airtable por pedido.",
+        "height": 280,
+        "width": 560
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000002",
+      "name": "Webhook",
+      "webhookId": "9c4e2a7b-5d1f-4b8e-a3c6-7e9f1b2d4a60",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wings/pedido",
+        "responseMode": "responseNode",
+        "options": { "allowedOrigins": "*" }
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000003",
+      "name": "Validar pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0],
+      "parameters": {
+        "jsCode": "// Valida lo que manda la página. No se confía en la web: solo se aceptan ids de plato, cantidades y notas.\n// FICTICIO: mesas 1 a 12 (3 pisos × 4 mesas) hasta saber las mesas reales del restaurante.\nconst MESAS_VALIDAS = new Set(Array.from({ length: 12 }, (_, i) => i + 1));\nconst LIMITES = { lineas: 20, cantidad: 20, unidades: 100, notas: 120 };\nconst ID_PLATO = /^rec[A-Za-z0-9]{14}$/;\n// Freno simple: máximo de pedidos válidos por minuto (cuida las 1.000 llamadas/mes de Airtable gratis).\n// Ojo: muchas peticiones simultáneas lo pueden saltar. Para producción va un contador de verdad.\nconst MAX_POR_MINUTO = 10;\n\nconst rechazo = (error, mensaje, status = 400) => [{ json: { valido: false, status, error, mensaje } }];\n\nlet cuerpo = $json.body;\nif (typeof cuerpo === 'string') {\n  try { cuerpo = JSON.parse(cuerpo); } catch { return rechazo('pedido_invalido', 'El pedido llegó dañado. Intenta de nuevo.'); }\n}\nif (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) {\n  return rechazo('pedido_invalido', 'El pedido llegó vacío o dañado.');\n}\n\nconst { mesa, items } = cuerpo;\nif (!Number.isInteger(mesa) || !MESAS_VALIDAS.has(mesa)) {\n  return rechazo('mesa_invalida', 'No reconocemos esta mesa. Escanea el código QR de tu mesa.');\n}\nif (!Array.isArray(items) || items.length === 0) return rechazo('pedido_vacio', 'Tu pedido está vacío.');\nif (items.length > LIMITES.lineas) {\n  return rechazo('pedido_invalido', `Máximo ${LIMITES.lineas} platos distintos por pedido.`);\n}\n\nconst limpios = [];\nfor (const it of items) {\n  if (!it || typeof it !== 'object') return rechazo('pedido_invalido', 'El pedido llegó dañado.');\n  const { plato_id, cantidad } = it;\n  if (typeof plato_id !== 'string' || !ID_PLATO.test(plato_id)) {\n    return rechazo('pedido_invalido', 'El pedido tiene un plato que no reconocemos.');\n  }\n  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > LIMITES.cantidad) {\n    return rechazo('pedido_invalido', `La cantidad de cada plato debe ser de 1 a ${LIMITES.cantidad}.`);\n  }\n  const crudas = it.notas ?? '';\n  if (typeof crudas !== 'string') return rechazo('pedido_invalido', 'Las notas llegaron dañadas.');\n  const notas = crudas.replace(/[\\u0000-\\u001F\\u007F]/g, ' ').replace(/\\s+/g, ' ').trim();\n  if (notas.length > LIMITES.notas) {\n    return rechazo('pedido_invalido', `Las notas pueden tener máximo ${LIMITES.notas} caracteres.`);\n  }\n  limpios.push({ plato_id, cantidad, notas });\n}\nconst unidades = limpios.reduce((s, l) => s + l.cantidad, 0);\nif (unidades > LIMITES.unidades) {\n  return rechazo('pedido_invalido', `Máximo ${LIMITES.unidades} unidades por pedido. Para pedidos grandes, habla con el mesero.`);\n}\n\n// El freno solo cuenta pedidos válidos: los inválidos no gastan llamadas de Airtable.\nconst freno = $getWorkflowStaticData('global');\nconst ahora = Date.now();\nfreno.pedidos = (freno.pedidos || []).filter((t) => ahora - t < 60000);\nif (freno.pedidos.length >= MAX_POR_MINUTO) {\n  return rechazo('muchos_pedidos', 'Hay muchos pedidos en este momento. Intenta de nuevo en un minuto.', 429);\n}\nfreno.pedidos.push(ahora);\n\n// Código del pedido: 5 candidatos de 4 caracteres sin los que se confunden al leerlos (0/O, 1/I/L, 2/Z, 5/S, 8/B).\nconst ALFABETO = 'ACDEFGHJKMNPQRTUVWXY34679';\nconst azar = (n) => {\n  if (globalThis.crypto?.getRandomValues) {\n    const a = new Uint32Array(1);\n    globalThis.crypto.getRandomValues(a);\n    return a[0] % n;\n  }\n  return Math.floor(Math.random() * n);\n};\nconst candidatos = new Set();\nwhile (candidatos.size < 5) {\n  candidatos.add(Array.from({ length: 4 }, () => ALFABETO[azar(ALFABETO.length)]).join(''));\n}\nconst lista = [...candidatos];\nconst ids = [...new Set(limpios.map((l) => l.plato_id))];\n\nreturn [{ json: {\n  valido: true,\n  mesa,\n  items: limpios,\n  candidatos: lista,\n  // Seguro: mesa es un entero de la lista, los ids pasaron el patrón y los candidatos salen del alfabeto.\n  // Una sola consulta trae los pedidos abiertos que ya usan algún candidato y los borradores de esta mesa de la última hora.\n  formula_revisar: `OR(AND(OR(${lista.map((c) => `{Código}='${c}'`).join(',')}),NOT({Estado}='entregado'),NOT({Estado}='cancelado')),AND({Mesa}=${mesa},{Estado}='borrador',IS_AFTER({Creado},DATEADD(NOW(),-1,'hours'))))`,\n  formula_platos: `OR(${ids.map((id) => `RECORD_ID()='${id}'`).join(',')})`,\n} }];"
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000004",
+      "name": "¿Válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "f1a00001-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000008",
+      "name": "Revisar códigos y mesa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [660, -100],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "filterByFormula", "value": "={{ $json.formula_revisar }}" },
+            { "name": "pageSize", "value": "100" }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": { "airtableTokenApi": { "id": "SSeV7gQV2Mfd0nPR", "name": "Airtable Demo Wings" } }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000009",
+      "name": "Elegir código",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, -200],
+      "parameters": {
+        "jsCode": "// Revisa el tope de borradores por mesa y elige un código que no use otro pedido abierto.\nconst v = $('Validar pedido').first().json;\nconst registros = $input.first().json.records || [];\nconst MAX_BORRADORES_POR_MESA = 3;\nconst haceUnaHora = Date.now() - 60 * 60 * 1000;\n\nconst borradoresMesa = registros.filter((r) => {\n  const f = r.fields || {};\n  return f['Mesa'] === v.mesa && f['Estado'] === 'borrador' && Date.parse(f['Creado'] || '') >= haceUnaHora;\n}).length;\nif (borradoresMesa >= MAX_BORRADORES_POR_MESA) {\n  return [{ json: { valido: false, status: 429, error: 'muchos_borradores',\n    mensaje: `Esta mesa ya tiene ${MAX_BORRADORES_POR_MESA} pedidos sin confirmar. Confírmalos en el chat o pide ayuda al mesero.` } }];\n}\n\nconst usados = new Set(registros\n  .filter((r) => !['entregado', 'cancelado'].includes(r.fields?.['Estado']))\n  .map((r) => r.fields?.['Código']));\nconst codigo = v.candidatos.find((c) => !usados.has(c));\nif (!codigo) {\n  return [{ json: { valido: false, status: 503, error: 'sin_codigo',\n    mensaje: 'No pudimos generar tu código. Intenta de nuevo.' } }];\n}\nreturn [{ json: { valido: true, codigo, formula_platos: v.formula_platos } }];"
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-00000000000a",
+      "name": "¿Hay código?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1100, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "f1a00001-0000-4000-8000-000000000003",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000005",
+      "name": "Leer platos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [1320, -300],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblrIaUZGkiZLqv9X",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "filterByFormula", "value": "={{ $json.formula_platos }}" },
+            { "name": "pageSize", "value": "100" }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": { "airtableTokenApi": { "id": "SSeV7gQV2Mfd0nPR", "name": "Airtable Demo Wings" } }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000006",
+      "name": "Calcular pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, -400],
+      "parameters": {
+        "jsCode": "// Recalcula con los precios de Airtable (nunca con los de la web), revisa agotados y arma el borrador.\nconst { mesa, items } = $('Validar pedido').first().json;\nconst { codigo } = $('Elegir código').first().json;\nconst registros = $input.first().json.records || [];\nconst porId = new Map(registros.map((r) => [r.id, r.fields || {}]));\n\n// Airtable no manda las casillas desmarcadas: si falta 'Activo', el plato no está activo.\nconst precioDe = (f) => Math.round(Number(f['Precio']));\nconst noDisponibles = new Set();\nconst agotados = new Set();\nfor (const it of items) {\n  const f = porId.get(it.plato_id);\n  if (!f || f['Activo'] !== true || !f['Nombre'] || !(precioDe(f) > 0)) noDisponibles.add(it.plato_id);\n  else if (f['Agotado'] === true) agotados.add(it.plato_id);\n}\nif (noDisponibles.size) {\n  return [{ json: { valido: false, status: 409, error: 'plato_no_disponible', platos: [...noDisponibles],\n    mensaje: 'Algunos platos ya no están en el menú. Quítalos de tu pedido para enviarlo.' } }];\n}\nif (agotados.size) {\n  const nombres = [...agotados].map((id) => porId.get(id)['Nombre']).join(', ');\n  return [{ json: { valido: false, status: 409, error: 'agotado', platos: [...agotados],\n    mensaje: `Se agotó: ${nombres}. Quítalo de tu pedido para enviarlo.` } }];\n}\n\nconst lineas = items.map((it) => {\n  const f = porId.get(it.plato_id);\n  const precio = precioDe(f);\n  return { plato_id: it.plato_id, nombre: f['Nombre'], cantidad: it.cantidad, precio_unitario: precio,\n    subtotal: precio * it.cantidad, notas: it.notas };\n});\nconst total = lineas.reduce((s, l) => s + l.subtotal, 0);\nconst resumen = lineas.map((l) => `${l.cantidad}× ${l.nombre}${l.notas ? ` — ${l.notas}` : ''}`).join('\\n');\n\nreturn [{ json: {\n  valido: true, codigo, mesa, total, lineas,\n  // typecast: false para que un error de escritura no cree opciones nuevas en Airtable.\n  // Mientras es borrador, los platos van en 'Líneas JSON' (1 solo registro).\n  // Las 'Líneas de pedido' se crean cuando el cliente confirma en el chat (pieza B).\n  cuerpo: { typecast: false, records: [{ fields: {\n    'Código': codigo,\n    'Mesa': mesa,\n    'Tipo': 'mesa',\n    'Estado': 'borrador',\n    'Total': total,\n    'Creado': new Date().toISOString(),\n    'Líneas JSON': JSON.stringify(lineas),\n    'Resumen': resumen,\n  } }] },\n} }];"
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000007",
+      "name": "¿Disponible?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1760, -400],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "f1a00001-0000-4000-8000-000000000002",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-00000000000b",
+      "name": "Crear pedido",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [1980, -500],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.cuerpo) }}",
+        "options": {}
+      },
+      "credentials": { "airtableTokenApi": { "id": "SSeV7gQV2Mfd0nPR", "name": "Airtable Demo Wings" } }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-00000000000e",
+      "name": "Respuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2200, -600],
+      "parameters": {
+        "jsCode": "// Arma la respuesta para la página con lo que calculó n8n (no con lo que mandó la web).\nconst c = $('Calcular pedido').first().json;\nconst creado = $input.first().json.records?.[0];\nif (!creado?.id) {\n  return [{ json: { valido: false, status: 502, error: 'no_guardado',\n    mensaje: 'No pudimos guardar tu pedido. Intenta de nuevo en un momento.' } }];\n}\nreturn [{ json: { valido: true, respuesta: {\n  ok: true,\n  codigo: c.codigo,\n  mesa: c.mesa,\n  total: c.total,\n  items: c.lineas.map(({ nombre, cantidad, precio_unitario, subtotal, notas }) => ({ nombre, cantidad, precio_unitario, subtotal, notas })),\n} } }];"
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-00000000000f",
+      "name": "¿Guardado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2420, -600],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "f1a00001-0000-4000-8000-000000000004",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000010",
+      "name": "Responder OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2640, -700],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.respuesta) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": { "entries": [{ "name": "Cache-Control", "value": "no-store" }] }
+        }
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000013",
+      "name": "Error de Airtable",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1980, 200],
+      "parameters": {
+        "jsCode": "return [{ json: { valido: false, status: 502, error: 'airtable',\n  mensaje: 'No pudimos procesar tu pedido. Intenta de nuevo en un momento.' } }];"
+      }
+    },
+    {
+      "id": "e4f0a004-0000-4000-8000-000000000014",
+      "name": "Responder error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2640, 100],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.error, mensaje: $json.mensaje, platos: $json.platos || [] }) }}",
+        "options": {
+          "responseCode": "={{ $json.status || 400 }}",
+          "responseHeaders": { "entries": [{ "name": "Cache-Control", "value": "no-store" }] }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar pedido", "type": "main", "index": 0 }]] },
+    "Validar pedido": { "main": [[{ "node": "¿Válido?", "type": "main", "index": 0 }]] },
+    "¿Válido?": { "main": [[{ "node": "Revisar códigos y mesa", "type": "main", "index": 0 }], [{ "node": "Responder error", "type": "main", "index": 0 }]] },
+    "Revisar códigos y mesa": { "main": [[{ "node": "Elegir código", "type": "main", "index": 0 }], [{ "node": "Error de Airtable", "type": "main", "index": 0 }]] },
+    "Elegir código": { "main": [[{ "node": "¿Hay código?", "type": "main", "index": 0 }]] },
+    "¿Hay código?": { "main": [[{ "node": "Leer platos", "type": "main", "index": 0 }], [{ "node": "Responder error", "type": "main", "index": 0 }]] },
+    "Leer platos": { "main": [[{ "node": "Calcular pedido", "type": "main", "index": 0 }], [{ "node": "Error de Airtable", "type": "main", "index": 0 }]] },
+    "Calcular pedido": { "main": [[{ "node": "¿Disponible?", "type": "main", "index": 0 }]] },
+    "¿Disponible?": { "main": [[{ "node": "Crear pedido", "type": "main", "index": 0 }], [{ "node": "Responder error", "type": "main", "index": 0 }]] },
+    "Crear pedido": { "main": [[{ "node": "Respuesta", "type": "main", "index": 0 }], [{ "node": "Error de Airtable", "type": "main", "index": 0 }]] },
+    "Respuesta": { "main": [[{ "node": "¿Guardado?", "type": "main", "index": 0 }]] },
+    "¿Guardado?": { "main": [[{ "node": "Responder OK", "type": "main", "index": 0 }], [{ "node": "Responder error", "type": "main", "index": 0 }]] },
+    "Error de Airtable": { "main": [[{ "node": "Responder error", "type": "main", "index": 0 }]] }
+  }
+}
