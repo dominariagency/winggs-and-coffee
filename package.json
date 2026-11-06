@@ -1,0 +1,10 @@
+{
+  "name": "demo-wings",
+  "private": true,
+  "type": "module",
+  "description": "Pedidos por QR para restaurante (demo de Dominari): menú web + n8n + Airtable",
+  "scripts": {
+    "menu": "npx --yes serve@14 menu -l 3000 -n",
+    "test": "node --test pruebas/*.test.mjs"
+  }
+}

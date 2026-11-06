@@ -1,0 +1,10 @@
+# Claves y configuración local (nunca al repo)
+.env
+.env.*
+
+# Dependencias
+node_modules/
+
+# Basura del sistema
+Thumbs.db
+desktop.ini
