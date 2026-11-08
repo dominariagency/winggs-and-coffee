@@ -1,0 +1,1075 @@
+{
+  "name": "Wings · Pedido (borrador)",
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "id": "b7d9f1a3-0001-4c5e-8a7b-1c3e5f7a9b01",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -420
+      ],
+      "parameters": {
+        "content": "## Wings · Pedido (borrador)\nLo que el bot de mesas le hace a un pedido en Airtable. Sin nada de Telegram.\n\n**Entra**: `accion` (buscar | nota | confirmar | cancelar), `codigo`, `mesa`, `pedido_id`, `nota`, `canal`, `chat`, `cliente` (todo texto).\n\n**Sale siempre 1 item**: `resultado` + `registro` (el registro de Airtable { id, fields } o {}).\n- buscar → encontrado | no_encontrado (código + mesa, creado hace máx. 2 h; cualquier estado). 1 llamada.\n- nota → nota_guardada. 1 llamada.\n- confirmar → confirmado (+ `lineas_ok`) | no_borrador | ocupado. Pasa a \"nuevo\" y crea las Líneas de pedido. 3 o 4 llamadas.\n- cancelar → cancelado | no_borrador | ocupado. 2 llamadas.\n- error → Airtable o la Data Table fallaron (`detalle`).\n\n**Candado** (`wings_candados`, clave `pedido:<id>`): si llegan dos toques a la vez, solo el primero sigue; el otro sale \"ocupado\". Vale 60 s: lo que de verdad protege es revisar que siga en borrador.",
+        "height": 400,
+        "width": 680,
+        "color": 4
+      }
+    },
+    {
+      "id": "b7d9f1a3-0002-4c5e-8a7b-1c3e5f7a9b02",
+      "name": "Al ser llamado",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "accion",
+              "type": "string"
+            },
+            {
+              "name": "codigo",
+              "type": "string"
+            },
+            {
+              "name": "mesa",
+              "type": "string"
+            },
+            {
+              "name": "pedido_id",
+              "type": "string"
+            },
+            {
+              "name": "nota",
+              "type": "string"
+            },
+            {
+              "name": "canal",
+              "type": "string"
+            },
+            {
+              "name": "chat",
+              "type": "string"
+            },
+            {
+              "name": "cliente",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b7d9f1a3-0003-4c5e-8a7b-1c3e5f7a9b03",
+      "name": "¿Qué hacer?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "c8e0a2b4-0001-4d6f-9b8c-2d4f6a8b0c01",
+                    "leftValue": "={{ $json.accion }}",
+                    "rightValue": "buscar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "buscar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "c8e0a2b4-0002-4d6f-9b8c-2d4f6a8b0c02",
+                    "leftValue": "={{ $json.accion }}",
+                    "rightValue": "nota",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "nota"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "c8e0a2b4-0003-4d6f-9b8c-2d4f6a8b0c03",
+                    "leftValue": "={{ $json.accion }}",
+                    "rightValue": "confirmar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "c8e0a2b4-0004-4d6f-9b8c-2d4f6a8b0c04",
+                    "leftValue": "={{ $json.accion }}",
+                    "rightValue": "cancelar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "confirmar o cancelar"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "no reconocida"
+        }
+      }
+    },
+    {
+      "id": "b7d9f1a3-0004-4c5e-8a7b-1c3e5f7a9b04",
+      "name": "Buscar en Airtable",
+      "notes": "Why HTTP: igual que el resto del proyecto (filterByFormula + sort + maxRecords en una sola llamada).",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        460,
+        -260
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filterByFormula",
+              "value": "={{ \"AND({Código}='\" + String($json.codigo).toUpperCase().replace(/[^A-Z0-9]/g, '') + \"', {Mesa}=\" + (parseInt($json.mesa, 10) || 0) + \", IS_AFTER({Creado}, DATEADD(NOW(), -2, 'hours')))\" }}"
+            },
+            {
+              "name": "maxRecords",
+              "value": "1"
+            },
+            {
+              "name": "sort[0][field]",
+              "value": "Creado"
+            },
+            {
+              "name": "sort[0][direction]",
+              "value": "desc"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "b7d9f1a3-0005-4c5e-8a7b-1c3e5f7a9b05",
+      "name": "Resultado de la búsqueda",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        700,
+        -280
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d9f1b3c5-0001-4e7a-8c9d-3e5a7b9c1d01",
+              "name": "resultado",
+              "value": "={{ ($json.records || []).length ? 'encontrado' : 'no_encontrado' }}",
+              "type": "string"
+            },
+            {
+              "id": "d9f1b3c5-0002-4e7a-8c9d-3e5a7b9c1d02",
+              "name": "registro",
+              "value": "={{ ($json.records || [])[0] ?? {} }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0006-4c5e-8a7b-1c3e5f7a9b06",
+      "name": "Guardar nota",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        460,
+        -80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG/{{ $json.pedido_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Nota': $json.nota, 'Actualizado': $now.toISO() } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "b7d9f1a3-0007-4c5e-8a7b-1c3e5f7a9b07",
+      "name": "Resultado nota",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        700,
+        -100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d9f1b3c5-0003-4e7a-8c9d-3e5a7b9c1d03",
+              "name": "resultado",
+              "value": "nota_guardada",
+              "type": "string"
+            },
+            {
+              "id": "d9f1b3c5-0004-4e7a-8c9d-3e5a7b9c1d04",
+              "name": "registro",
+              "value": "={{ $json }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0008-4c5e-8a7b-1c3e5f7a9b08",
+      "name": "Tomar candado",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "onError": "continueErrorOutput",
+      "position": [
+        460,
+        160
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "v8yZTVutJzUwtqBD",
+          "cachedResultName": "wings_candados"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "clave": "={{ 'pedido:' + $json.pedido_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "clave",
+              "displayName": "clave",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0009-4c5e-8a7b-1c3e5f7a9b09",
+      "name": "Ver candado",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "position": [
+        680,
+        160
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "v8yZTVutJzUwtqBD",
+          "cachedResultName": "wings_candados"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "clave",
+              "condition": "eq",
+              "keyValue": "={{ $json.clave }}"
+            },
+            {
+              "keyName": "createdAt",
+              "condition": "gte",
+              "keyValue": "={{ $now.minus({ seconds: 60 }).toISO() }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      }
+    },
+    {
+      "id": "b7d9f1a3-0010-4c5e-8a7b-1c3e5f7a9b10",
+      "name": "¿Gané el candado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c8e0a2b4-0005-4d6f-9b8c-2d4f6a8b0c05",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "={{ $('Tomar candado').first().json.id }}",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0011-4c5e-8a7b-1c3e5f7a9b11",
+      "name": "Resultado ocupado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        340
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d9f1b3c5-0005-4e7a-8c9d-3e5a7b9c1d05",
+              "name": "resultado",
+              "value": "ocupado",
+              "type": "string"
+            },
+            {
+              "id": "d9f1b3c5-0006-4e7a-8c9d-3e5a7b9c1d06",
+              "name": "registro",
+              "value": "={{ {} }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0012-4c5e-8a7b-1c3e5f7a9b12",
+      "name": "Leer pedido",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1120,
+        140
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG/{{ $('Al ser llamado').first().json.pedido_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "b7d9f1a3-0013-4c5e-8a7b-1c3e5f7a9b13",
+      "name": "¿Sigue en borrador?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1340,
+        140
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c8e0a2b4-0006-4d6f-9b8c-2d4f6a8b0c06",
+              "leftValue": "={{ $json.fields?.Estado ?? '' }}",
+              "rightValue": "borrador",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0014-4c5e-8a7b-1c3e5f7a9b14",
+      "name": "Resultado no borrador",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1560,
+        340
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d9f1b3c5-0007-4e7a-8c9d-3e5a7b9c1d07",
+              "name": "resultado",
+              "value": "no_borrador",
+              "type": "string"
+            },
+            {
+              "id": "d9f1b3c5-0008-4e7a-8c9d-3e5a7b9c1d08",
+              "name": "registro",
+              "value": "={{ $json }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0015-4c5e-8a7b-1c3e5f7a9b15",
+      "name": "¿Confirmar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c8e0a2b4-0007-4d6f-9b8c-2d4f6a8b0c07",
+              "leftValue": "={{ $('Al ser llamado').first().json.accion }}",
+              "rightValue": "confirmar",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0016-4c5e-8a7b-1c3e5f7a9b16",
+      "name": "Marcar nuevo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1780,
+        20
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG/{{ $('Al ser llamado').first().json.pedido_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': 'nuevo', 'Canal': $('Al ser llamado').first().json.canal, 'Chat': $('Al ser llamado').first().json.chat, 'Cliente': $('Al ser llamado').first().json.cliente, 'Confirmado': $now.toISO(), 'Actualizado': $now.toISO() } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "b7d9f1a3-0017-4c5e-8a7b-1c3e5f7a9b17",
+      "name": "Preparar líneas",
+      "notes": "Why Code: Split Out no lee un JSON guardado como texto ni arma lotes de 10 (máximo de Airtable por create).",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Crea las Líneas de pedido a partir de 'Líneas JSON' del borrador (precios ya calculados por n8n al crearlo).\nconst pedido = $('Leer pedido').first().json;\nlet lineas = [];\ntry { lineas = JSON.parse(pedido.fields?.['Líneas JSON'] || '[]'); } catch { lineas = []; }\nconst records = lineas.map((l) => ({ fields: {\n  'Detalle': `${l.cantidad}× ${l.nombre}`,\n  'Pedido': [pedido.id],\n  'Plato': [l.plato_id],\n  'Cantidad': l.cantidad,\n  'Precio unitario': l.precio_unitario,\n  'Subtotal': l.subtotal,\n  'Notas': l.notas || '',\n} }));\nconst lotes = [];\nfor (let i = 0; i < records.length; i += 10) {\n  lotes.push({ json: { cuerpo: { typecast: false, records: records.slice(i, i + 10) } } });\n}\nif (!lotes.length) return [{ json: { error: 'El borrador no tiene Líneas JSON' } }];\nreturn lotes;"
+      }
+    },
+    {
+      "id": "b7d9f1a3-0018-4c5e-8a7b-1c3e5f7a9b18",
+      "name": "¿Hay líneas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c8e0a2b4-0008-4d6f-9b8c-2d4f6a8b0c08",
+              "leftValue": "={{ $json.cuerpo }}",
+              "rightValue": "",
+              "operator": {
+                "type": "object",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0019-4c5e-8a7b-1c3e5f7a9b19",
+      "name": "Crear líneas",
+      "notes": "Si falla, el pedido igual quedó en \"nuevo\" (cocina ve el Resumen): se informa con lineas_ok = false.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        2440,
+        -20
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblSFASQIFJI178sb",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.cuerpo) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 250
+            }
+          }
+        }
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "b7d9f1a3-0020-4c5e-8a7b-1c3e5f7a9b20",
+      "name": "Resultado confirmado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "executeOnce": true,
+      "position": [
+        2680,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d9f1b3c5-0009-4e7a-8c9d-3e5a7b9c1d09",
+              "name": "resultado",
+              "value": "confirmado",
+              "type": "string"
+            },
+            {
+              "id": "d9f1b3c5-0010-4e7a-8c9d-3e5a7b9c1d10",
+              "name": "registro",
+              "value": "={{ $('Marcar nuevo').first().json }}",
+              "type": "object"
+            },
+            {
+              "id": "d9f1b3c5-0011-4e7a-8c9d-3e5a7b9c1d11",
+              "name": "lineas_ok",
+              "value": "={{ $('Crear líneas').isExecuted && $('Crear líneas').all().every((i) => !i.json.error && (i.json.records || []).length > 0) }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0021-4c5e-8a7b-1c3e5f7a9b21",
+      "name": "Marcar cancelado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1780,
+        220
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG/{{ $('Al ser llamado').first().json.pedido_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': 'cancelado', 'Canal': $('Al ser llamado').first().json.canal, 'Chat': $('Al ser llamado').first().json.chat, 'Cliente': $('Al ser llamado').first().json.cliente, 'Actualizado': $now.toISO() } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "b7d9f1a3-0022-4c5e-8a7b-1c3e5f7a9b22",
+      "name": "Resultado cancelado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2000,
+        220
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d9f1b3c5-0012-4e7a-8c9d-3e5a7b9c1d12",
+              "name": "resultado",
+              "value": "cancelado",
+              "type": "string"
+            },
+            {
+              "id": "d9f1b3c5-0013-4e7a-8c9d-3e5a7b9c1d13",
+              "name": "registro",
+              "value": "={{ $json }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7d9f1a3-0023-4c5e-8a7b-1c3e5f7a9b23",
+      "name": "Resultado error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "executeOnce": true,
+      "position": [
+        1340,
+        560
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d9f1b3c5-0014-4e7a-8c9d-3e5a7b9c1d14",
+              "name": "resultado",
+              "value": "error",
+              "type": "string"
+            },
+            {
+              "id": "d9f1b3c5-0015-4e7a-8c9d-3e5a7b9c1d15",
+              "name": "registro",
+              "value": "={{ {} }}",
+              "type": "object"
+            },
+            {
+              "id": "d9f1b3c5-0016-4e7a-8c9d-3e5a7b9c1d16",
+              "name": "detalle",
+              "value": "={{ typeof $json.error === 'string' ? $json.error : ($json.error?.message || $json.message || ('acción no reconocida: ' + ($json.accion ?? ''))) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Al ser llamado": {
+      "main": [
+        [
+          {
+            "node": "¿Qué hacer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Qué hacer?": {
+      "main": [
+        [
+          {
+            "node": "Buscar en Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Guardar nota",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tomar candado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar en Airtable": {
+      "main": [
+        [
+          {
+            "node": "Resultado de la búsqueda",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar nota": {
+      "main": [
+        [
+          {
+            "node": "Resultado nota",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tomar candado": {
+      "main": [
+        [
+          {
+            "node": "Ver candado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver candado": {
+      "main": [
+        [
+          {
+            "node": "¿Gané el candado?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Gané el candado?": {
+      "main": [
+        [
+          {
+            "node": "Leer pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado ocupado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer pedido": {
+      "main": [
+        [
+          {
+            "node": "¿Sigue en borrador?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Sigue en borrador?": {
+      "main": [
+        [
+          {
+            "node": "¿Confirmar?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado no borrador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Confirmar?": {
+      "main": [
+        [
+          {
+            "node": "Marcar nuevo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar cancelado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar nuevo": {
+      "main": [
+        [
+          {
+            "node": "Preparar líneas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar líneas": {
+      "main": [
+        [
+          {
+            "node": "¿Hay líneas?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay líneas?": {
+      "main": [
+        [
+          {
+            "node": "Crear líneas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado confirmado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear líneas": {
+      "main": [
+        [
+          {
+            "node": "Resultado confirmado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar cancelado": {
+      "main": [
+        [
+          {
+            "node": "Resultado cancelado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

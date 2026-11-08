@@ -1,0 +1,1186 @@
+{
+  "name": "Wings · Cambiar estado",
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "id": "f5a7c9e1-0001-4b6d-8e0f-4b6d8f0a2c01",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -620
+      ],
+      "parameters": {
+        "content": "## Wings · Cambiar estado\nRecepción cambia el estado de un pedido o atiende un llamado. Sin nada de Telegram: hoy lo llama el webhook de pruebas (solo este PC) y después lo usará el panel (pieza C).\n\n**Entra**: `tipo` (pedido | llamado), `id` (registro de Airtable) y `accion`:\n- pedido: `preparar` (nuevo → en preparación), `enviar` (→ en camino), `entregar` (→ entregado) o `cancelar` (solo si está nuevo → cancelado). El \"¿Seguro?\" antes de cancelar lo pregunta quien llama (el panel).\n- llamado: `atender` (→ atendido, con la hora).\n\n**Sale 1 item**: `resultado` (ok | sin_cambio | no_valido | ocupado | error), `tipo`, `id`, `codigo`, `mesa`, `estado_anterior`, `estado`, `aviso` (lo que se le dijo al cliente), `enviado` y `motivo`.\n\nPedido: lo lee (1 llamada), revisa el orden de los estados, toma el candado `estado:<id>:<estado actual>` (dos toques a la vez: uno sale \"ocupado\"), lo cambia (1 llamada) y le pide a *Wings · Mesas* el aviso para el cliente (tipo `estado`). Si el canal es telegram lo manda por *Wings · Telegram*; en canal prueba no manda nada.\nLlamado: lo marca atendido sin leerlo antes (1 llamada).",
+        "height": 520,
+        "width": 760,
+        "color": 4
+      }
+    },
+    {
+      "id": "f5a7c9e1-0002-4b6d-8e0f-4b6d8f0a2c02",
+      "name": "Al ser llamado",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "tipo",
+              "type": "string"
+            },
+            {
+              "name": "id",
+              "type": "string"
+            },
+            {
+              "name": "accion",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f5a7c9e1-0003-4b6d-8e0f-4b6d8f0a2c03",
+      "name": "¿Entrada válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a6b8d0f2-0001-4c7e-9f1a-5c7e9a1b3d01",
+              "leftValue": "={{ /^rec[A-Za-z0-9]{14}$/.test(String($json.id)) && (($json.tipo === 'pedido' && ['preparar', 'enviar', 'entregar', 'cancelar'].includes($json.accion)) || ($json.tipo === 'llamado' && $json.accion === 'atender')) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0004-4b6d-8e0f-4b6d8f0a2c04",
+      "name": "¿Es un pedido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a6b8d0f2-0002-4c7e-9f1a-5c7e9a1b3d02",
+              "leftValue": "={{ $json.tipo }}",
+              "rightValue": "pedido",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0005-4b6d-8e0f-4b6d8f0a2c05",
+      "name": "Leer pedido",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        660,
+        -200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG/{{ $('Al ser llamado').first().json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "f5a7c9e1-0006-4b6d-8e0f-4b6d8f0a2c06",
+      "name": "Reglas del cambio",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        -200
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b7c9e1a3-0001-4d8f-8a2b-6d8f0b2c4e01",
+              "name": "actual",
+              "value": "={{ $json.fields?.Estado ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0002-4d8f-8a2b-6d8f0b2c4e02",
+              "name": "desde",
+              "value": "={{ ({ preparar: 'nuevo', enviar: 'en preparación', entregar: 'en camino', cancelar: 'nuevo' })[$('Al ser llamado').first().json.accion] ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0003-4d8f-8a2b-6d8f0b2c4e03",
+              "name": "destino",
+              "value": "={{ ({ preparar: 'en preparación', enviar: 'en camino', entregar: 'entregado', cancelar: 'cancelado' })[$('Al ser llamado').first().json.accion] ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0007-4b6d-8e0f-4b6d8f0a2c07",
+      "name": "¿Se puede?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        -200
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "a6b8d0f2-0003-4c7e-9f1a-5c7e9a1b3d03",
+                    "leftValue": "={{ $json.actual }}",
+                    "rightValue": "={{ $json.desde }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cambiar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "a6b8d0f2-0004-4c7e-9f1a-5c7e9a1b3d04",
+                    "leftValue": "={{ $json.actual }}",
+                    "rightValue": "={{ $json.destino }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ya estaba"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "no se puede"
+        }
+      }
+    },
+    {
+      "id": "f5a7c9e1-0008-4b6d-8e0f-4b6d8f0a2c08",
+      "name": "Tomar candado",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "onError": "continueErrorOutput",
+      "position": [
+        1320,
+        -300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "v8yZTVutJzUwtqBD",
+          "cachedResultName": "wings_candados"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "clave": "={{ 'estado:' + $('Al ser llamado').first().json.id + ':' + $json.actual }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "clave",
+              "displayName": "clave",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0009-4b6d-8e0f-4b6d8f0a2c09",
+      "name": "Ver candado",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "position": [
+        1540,
+        -300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "v8yZTVutJzUwtqBD",
+          "cachedResultName": "wings_candados"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "clave",
+              "condition": "eq",
+              "keyValue": "={{ $json.clave }}"
+            },
+            {
+              "keyName": "createdAt",
+              "condition": "gte",
+              "keyValue": "={{ $now.minus({ seconds: 60 }).toISO() }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      }
+    },
+    {
+      "id": "f5a7c9e1-0010-4b6d-8e0f-4b6d8f0a2c10",
+      "name": "¿Gané el candado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        -300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a6b8d0f2-0005-4c7e-9f1a-5c7e9a1b3d05",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "={{ $('Tomar candado').first().json.id }}",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0011-4b6d-8e0f-4b6d8f0a2c11",
+      "name": "Marcar estado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1980,
+        -320
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG/{{ $('Al ser llamado').first().json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': $('Reglas del cambio').first().json.destino, 'Actualizado': $now.toISO() } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "f5a7c9e1-0012-4b6d-8e0f-4b6d8f0a2c12",
+      "name": "¿Tiene chat?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        -320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a6b8d0f2-0006-4c7e-9f1a-5c7e9a1b3d06",
+              "leftValue": "={{ ['telegram', 'whatsapp', 'prueba'].includes($json.fields?.Canal ?? '') && !!$json.fields?.Chat && !!$json.fields?.['Código'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0013-4b6d-8e0f-4b6d8f0a2c13",
+      "name": "Aviso al cliente",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        2420,
+        -420
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "4Zjq7zHqiocJbQSq",
+          "mode": "id",
+          "cachedResultName": "Wings · Mesas (agente)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "canal": "={{ $('Marcar estado').first().json.fields.Canal }}",
+            "chat": "={{ $('Marcar estado').first().json.fields.Chat }}",
+            "nombre": "={{ $('Marcar estado').first().json.fields.Cliente ?? '' }}",
+            "tipo": "estado",
+            "texto": "",
+            "dato": "={{ JSON.stringify({ codigo: $('Marcar estado').first().json.fields['Código'], estado: $('Reglas del cambio').first().json.destino }) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "chat",
+              "displayName": "chat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "dato",
+              "displayName": "dato",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "f5a7c9e1-0014-4b6d-8e0f-4b6d8f0a2c14",
+      "name": "¿Por Telegram?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        -420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a6b8d0f2-0007-4c7e-9f1a-5c7e9a1b3d07",
+              "leftValue": "={{ $('Marcar estado').first().json.fields?.Canal === 'telegram' && ($json.respuestas || []).length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0015-4b6d-8e0f-4b6d8f0a2c15",
+      "name": "Enviar por Telegram",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        2860,
+        -520
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "AS0H6ZaZmRwXlkp6",
+          "mode": "id",
+          "cachedResultName": "Wings · Telegram"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat": "={{ $('Marcar estado').first().json.fields.Chat }}",
+            "respuestas": "={{ $('Aviso al cliente').first().json.respuestas }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "chat",
+              "displayName": "chat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "respuestas",
+              "displayName": "respuestas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "array",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "f5a7c9e1-0016-4b6d-8e0f-4b6d8f0a2c16",
+      "name": "Cambiado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3080,
+        -320
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b7c9e1a3-0004-4d8f-8a2b-6d8f0b2c4e04",
+              "name": "resultado",
+              "value": "ok",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0017-4b6d-8e0f-4b6d8f0a2c17",
+      "name": "Marcar atendido",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7/{{ $('Al ser llamado').first().json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': 'atendido', 'Atendido': $now.toISO() } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "f5a7c9e1-0018-4b6d-8e0f-4b6d8f0a2c18",
+      "name": "Atendido",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b7c9e1a3-0005-4d8f-8a2b-6d8f0b2c4e05",
+              "name": "resultado",
+              "value": "ok",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0019-4b6d-8e0f-4b6d8f0a2c19",
+      "name": "Sin cambio",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        -80
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b7c9e1a3-0006-4d8f-8a2b-6d8f0b2c4e06",
+              "name": "resultado",
+              "value": "sin_cambio",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0020-4b6d-8e0f-4b6d8f0a2c20",
+      "name": "Ocupado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1980,
+        -120
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b7c9e1a3-0007-4d8f-8a2b-6d8f0b2c4e07",
+              "name": "resultado",
+              "value": "ocupado",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0021-4b6d-8e0f-4b6d8f0a2c21",
+      "name": "No válido",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        120
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b7c9e1a3-0008-4d8f-8a2b-6d8f0b2c4e08",
+              "name": "resultado",
+              "value": "no_valido",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0009-4d8f-8a2b-6d8f0b2c4e09",
+              "name": "motivo",
+              "value": "={{ $json.actual !== undefined ? ('el pedido está en \"' + ($json.actual || 'sin estado') + '\"') : 'entrada no válida' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0022-4b6d-8e0f-4b6d8f0a2c22",
+      "name": "Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "executeOnce": true,
+      "position": [
+        1540,
+        320
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b7c9e1a3-0010-4d8f-8a2b-6d8f0b2c4e10",
+              "name": "resultado",
+              "value": "error",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0011-4d8f-8a2b-6d8f0b2c4e11",
+              "name": "motivo",
+              "value": "={{ typeof $json.error === 'string' ? $json.error : ($json.error?.message || $json.message || 'error') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5a7c9e1-0023-4b6d-8e0f-4b6d8f0a2c23",
+      "name": "Return",
+      "notes": "Leer pedido y Marcar atendido se leen con .first(0): como \"Error\" también llega aquí, sin el 0 n8n leería su salida de error (vacía) y el valor quedaría en null.",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3300,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b7c9e1a3-0012-4d8f-8a2b-6d8f0b2c4e12",
+              "name": "resultado",
+              "value": "={{ $json.resultado }}",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0013-4d8f-8a2b-6d8f0b2c4e13",
+              "name": "tipo",
+              "value": "={{ $('Al ser llamado').first().json.tipo ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0014-4d8f-8a2b-6d8f0b2c4e14",
+              "name": "id",
+              "value": "={{ $('Al ser llamado').first().json.id ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0015-4d8f-8a2b-6d8f0b2c4e15",
+              "name": "codigo",
+              "value": "={{ $('Leer pedido').isExecuted ? String($('Leer pedido').first(0)?.json?.fields?.['Código'] ?? '') : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0016-4d8f-8a2b-6d8f0b2c4e16",
+              "name": "mesa",
+              "value": "={{ Number(($('Leer pedido').isExecuted ? $('Leer pedido').first(0)?.json?.fields?.Mesa : ($('Marcar atendido').isExecuted ? $('Marcar atendido').first(0)?.json?.fields?.Mesa : 0)) ?? 0) || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "b7c9e1a3-0017-4d8f-8a2b-6d8f0b2c4e17",
+              "name": "estado_anterior",
+              "value": "={{ $('Reglas del cambio').isExecuted ? $('Reglas del cambio').first().json.actual : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0018-4d8f-8a2b-6d8f0b2c4e18",
+              "name": "estado",
+              "value": "={{ $json.resultado === 'ok' ? ($('Marcar atendido').isExecuted ? 'atendido' : $('Reglas del cambio').first().json.destino) : ($('Reglas del cambio').isExecuted ? $('Reglas del cambio').first().json.actual : '') }}",
+              "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0019-4d8f-8a2b-6d8f0b2c4e19",
+              "name": "aviso",
+              "value": "={{ $('Aviso al cliente').isExecuted ? ($('Aviso al cliente').first().json.respuestas ?? []) : [] }}",
+              "type": "array"
+            },
+            {
+              "id": "b7c9e1a3-0020-4d8f-8a2b-6d8f0b2c4e20",
+              "name": "enviado",
+              "value": "={{ $('Enviar por Telegram').isExecuted }}",
+              "type": "boolean"
+            },
+            {
+              "id": "b7c9e1a3-0021-4d8f-8a2b-6d8f0b2c4e21",
+              "name": "motivo",
+              "value": "={{ $json.motivo ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Al ser llamado": {
+      "main": [
+        [
+          {
+            "node": "¿Entrada válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Entrada válida?": {
+      "main": [
+        [
+          {
+            "node": "¿Es un pedido?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es un pedido?": {
+      "main": [
+        [
+          {
+            "node": "Leer pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar atendido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer pedido": {
+      "main": [
+        [
+          {
+            "node": "Reglas del cambio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reglas del cambio": {
+      "main": [
+        [
+          {
+            "node": "¿Se puede?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Se puede?": {
+      "main": [
+        [
+          {
+            "node": "Tomar candado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sin cambio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tomar candado": {
+      "main": [
+        [
+          {
+            "node": "Ver candado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver candado": {
+      "main": [
+        [
+          {
+            "node": "¿Gané el candado?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Gané el candado?": {
+      "main": [
+        [
+          {
+            "node": "Marcar estado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ocupado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar estado": {
+      "main": [
+        [
+          {
+            "node": "¿Tiene chat?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Tiene chat?": {
+      "main": [
+        [
+          {
+            "node": "Aviso al cliente",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cambiado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aviso al cliente": {
+      "main": [
+        [
+          {
+            "node": "¿Por Telegram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Por Telegram?": {
+      "main": [
+        [
+          {
+            "node": "Enviar por Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cambiado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar por Telegram": {
+      "main": [
+        [
+          {
+            "node": "Cambiado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cambiado": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar atendido": {
+      "main": [
+        [
+          {
+            "node": "Atendido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atendido": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sin cambio": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ocupado": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No válido": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

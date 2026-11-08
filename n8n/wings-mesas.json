@@ -1,0 +1,1035 @@
+{
+  "name": "Wings · Mesas (agente)",
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e01",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -420
+      ],
+      "parameters": {
+        "content": "## Wings · Mesas (agente)\nLa lógica del bot de mesas, **sin nada de Telegram**: el mismo flujo servirá para WhatsApp.\n\n**Entra**: `canal` (telegram/whatsapp/prueba), `chat`, `nombre`, `tipo` (inicio | texto | boton | otro | recordar | estado), `texto`, `dato` (payload del QR, dato del botón o, en `recordar` y `estado`, un JSON).\n\n**Sale**: `respuestas` [{ texto, botones: [{ texto, dato }] }] (texto plano, máx. 3 botones), `avisos` [{ tipo: pedido | cuenta | mesero, id, … }] (lo que recepción debe saber; hoy nadie los manda: el panel de la pieza C leerá su copia de los datos) y `cerrar` (true = quitar los botones del mensaje que se tocó).\n\n**Planear** decide qué hacer (no llama a nada) → si hace falta, *Wings · Pedido (borrador)* o *Wings · Llamado* tocan Airtable → **Redactar** escribe todo y arma la sesión (`wings_chats`; en `limites` van los contadores, la hora del último llamado y una copia del resumen del pedido pendiente).\n\n`estado` lo manda *Wings · Cambiar estado*: el aviso al cliente (\"ya se está preparando\"…), sin tocar la sesión. La cuenta y el mesero: máximo un aviso igual cada 3 minutos.\n\nRegla de Mai: el pedido **solo** se envía con el botón ✅ Confirmar pedido. Mientras haya uno pendiente, cada respuesta termina con el recordatorio y sus botones, y se lanza *Wings · Recordar confirmación* (5 y 15 min).",
+        "height": 500,
+        "width": 700,
+        "color": 4
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e02",
+      "name": "Al ser llamado",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "canal",
+              "type": "string"
+            },
+            {
+              "name": "chat",
+              "type": "string"
+            },
+            {
+              "name": "nombre",
+              "type": "string"
+            },
+            {
+              "name": "tipo",
+              "type": "string"
+            },
+            {
+              "name": "texto",
+              "type": "string"
+            },
+            {
+              "name": "dato",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e03",
+      "name": "Leer sesión",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "IcVv3u2OGtPtCstP",
+          "cachedResultName": "wings_chats"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "canal",
+              "condition": "eq",
+              "keyValue": "={{ $json.canal }}"
+            },
+            {
+              "keyName": "chat_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.chat }}"
+            }
+          ]
+        },
+        "limit": 1
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e11",
+      "name": "Planear",
+      "notes": "Why Code: leer el payload del QR (mesa o código), validar los botones contra la sesión y decidir la acción son ~20 reglas; con Switch/IF serían decenas de nodos. Lógica pura: no llama a nada.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Lee qué quiere el cliente y si hace falta tocar el pedido en Airtable. No llama a nada.\nconst ent = $('Al ser llamado').first().json;\nconst fila = $input.first()?.json ?? {};\nconst s = fila.chat_id ? fila : {};\nif (!ent.chat || !['telegram', 'whatsapp', 'prueba'].includes(ent.canal)) {\n  throw new Error('Entrada inválida: falta chat o el canal no es telegram/whatsapp/prueba');\n}\n\nconst MESAS = 12; // FICTICIO: mesas 1 a 12\nconst mesaValida = (n) => Number.isInteger(n) && n >= 1 && n <= MESAS;\nconst tipo = String(ent.tipo ?? '');\nconst texto = String(ent.texto ?? '').trim();\nconst dato = String(ent.dato ?? '').trim().slice(0, 300);\nconst ahora = Date.now();\n\n// 'limites' (JSON): contadores y la copia del resumen del pedido pendiente.\nlet extra = {};\ntry { extra = JSON.parse(s.limites || '{}') || {}; } catch { extra = {}; }\nif (typeof extra !== 'object' || Array.isArray(extra)) extra = {};\nextra.cod_fallos = (Array.isArray(extra.cod_fallos) ? extra.cod_fallos : []).filter((t) => ahora - t < 10 * 60 * 1000);\n\nconst pendiente = s.pedido_id && s.codigo ? { pedido_id: String(s.pedido_id), codigo: String(s.codigo) } : null;\n// Si otra ejecución está confirmando o cancelando este pedido (hace menos de 90 s), no se toca nada.\nconst proceso = String(s.esperando || '').match(/^(confirmando|cancelando):(.+)$/);\nconst enProceso = !!proceso && ahora - Date.parse(proceso[2]) < 90 * 1000;\nconst plan = {\n  accion: '',\n  en_proceso: enProceso ? proceso[1] : '',\n  mesa: mesaValida(Number(s.mesa)) ? Number(s.mesa) : null,\n  pendiente,\n  esperando: pendiente ? String(s.esperando || '') : '',\n  extra,\n  sesion: { nombre: String(s.nombre || ''), ultimo_mensaje: s.ultimo_mensaje || null, recordatorios: Number(s.recordatorios) || 0 },\n  op: null,\n  codigo: '',\n  nota: '',\n  ronda: 0,\n  aviso: null,\n};\n\n// Frases con las que el cliente parece querer enviar el pedido. NUNCA confirman solas: el bot pide tocar el botón.\nconst normalizar = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')\n  .replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();\nconst PARECE_CONFIRMAR = /\\b(si|sii|sip|dale|listo|lista|ok|okey|okay|confirmo|confirmar|confirma|confirmalo|mandalo|mandelo|envialo|enviar|envia|pidelo|de una|perfecto|correcto|es todo|eso es todo)\\b/;\nconst pareceConfirmar = (t) => {\n  const n = normalizar(t);\n  return !t.includes('?') && n.length > 0 && n.length <= 40 && PARECE_CONFIRMAR.test(n);\n};\n\nif (tipo === 'estado') {\n  // Lo pide Wings · Cambiar estado: avisarle al cliente que su pedido cambió. No toca la sesión.\n  let d = {};\n  try { d = JSON.parse(dato); } catch { d = {}; }\n  plan.accion = 'estado';\n  plan.aviso = { codigo: String(d.codigo ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8), estado: String(d.estado ?? '') };\n} else if (enProceso) {\n  plan.accion = tipo === 'recordar' ? 'nada' : 'en_proceso';\n} else if (tipo === 'recordar') {\n  // Lo pide Wings · Recordar confirmación: solo se recuerda si nada cambió desde que se lanzó.\n  let d = {};\n  try { d = JSON.parse(dato); } catch { d = {}; }\n  plan.ronda = Number(d.ronda) || 0;\n  const mismaHora = !!(s.ultimo_mensaje && d.desde) && new Date(s.ultimo_mensaje).getTime() === new Date(d.desde).getTime();\n  const toca = pendiente && d.pedido_id === pendiente.pedido_id && mismaHora\n    && plan.ronda >= 1 && plan.ronda <= 2 && plan.sesion.recordatorios === plan.ronda - 1;\n  plan.accion = toca ? 'recordar' : 'nada';\n} else if (tipo === 'inicio') {\n  const pm = dato.match(/^mesa(\\d{1,2})$/i);\n  const pc = dato.match(/^([A-Za-z0-9]{4,8})_m(\\d{1,2})$/);\n  if (!dato) plan.accion = 'bienvenida';\n  else if (pm && mesaValida(Number(pm[1]))) { plan.mesa = Number(pm[1]); plan.accion = 'bienvenida'; }\n  else if (pc && mesaValida(Number(pc[2]))) {\n    plan.mesa = Number(pc[2]);\n    plan.codigo = pc[1].toUpperCase();\n    if (extra.cod_fallos.length >= 5) plan.accion = 'muchos_intentos';\n    else {\n      plan.accion = 'buscar';\n      plan.op = { accion: 'buscar', codigo: plan.codigo, mesa: String(plan.mesa) };\n    }\n  } else plan.accion = 'qr_invalido';\n} else if (tipo === 'boton') {\n  const m = dato.match(/^(confirmar|nota|sinnota|cancelar|cancelarsi|volver):([A-Z0-9]{4,8})$/);\n  if (m) {\n    if (!pendiente || m[2] !== pendiente.codigo) plan.accion = 'boton_viejo';\n    else {\n      plan.accion = m[1];\n      if (m[1] === 'confirmar') plan.op = { accion: 'confirmar', pedido_id: pendiente.pedido_id };\n      if (m[1] === 'cancelarsi') plan.op = { accion: 'cancelar', pedido_id: pendiente.pedido_id };\n    }\n  } else plan.accion = ['menu', 'mesero', 'cuenta', 'mas'].includes(dato) ? dato : 'texto';\n} else if (tipo === 'texto') {\n  if (texto.startsWith('/')) {\n    const cmd = texto.slice(1).split(/[\\s@]/)[0].toLowerCase();\n    plan.accion = cmd === 'start' ? 'bienvenida' : ['menu', 'mesero', 'cuenta'].includes(cmd) ? cmd : 'texto';\n  } else if (pendiente && plan.esperando === 'nota') {\n    const nota = texto.replace(/[\\u0000-\\u001F\\u007F]/g, ' ').replace(/\\s+/g, ' ').trim();\n    plan.nota = nota;\n    if (!nota) plan.accion = 'nota';\n    else if (nota.length > 120) plan.accion = 'nota_larga';\n    else {\n      plan.accion = 'guardar_nota';\n      plan.op = { accion: 'nota', pedido_id: pendiente.pedido_id, nota };\n    }\n  } else if (pendiente && pareceConfirmar(texto)) plan.accion = 'pedir_confirmar';\n  else plan.accion = 'texto';\n} else plan.accion = 'otro';\n\n// La cuenta y el mesero: máximo un aviso igual cada 3 minutos por chat (lo demás lo hace Wings · Llamado).\nif (['cuenta', 'mesero'].includes(plan.accion) && plan.mesa) {\n  const ultimo = Number(extra.llamados?.[plan.accion]) || 0;\n  if (ahora - ultimo < 3 * 60 * 1000) plan.accion += '_reciente';\n  else plan.op = { accion: plan.accion, mesa: String(plan.mesa) };\n}\n\nif (plan.op) {\n  plan.op = {\n    accion: '', codigo: '', mesa: '', pedido_id: '', nota: '',\n    ...plan.op,\n    canal: ent.canal,\n    chat: String(ent.chat),\n    cliente: String(ent.nombre || s.nombre || '').slice(0, 60),\n  };\n}\nreturn [{ json: plan }];"
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e12",
+      "name": "¿Toca Airtable?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b3d5f7a9-0001-4c2e-8d4f-6a8c0e2a4c01",
+              "leftValue": "={{ !!$json.op }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e13",
+      "name": "Pedido en Airtable",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        1320,
+        -200
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "qrZwYkGG2vSLoEf0",
+          "mode": "id",
+          "cachedResultName": "Wings · Pedido (borrador)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "accion": "={{ $('Planear').first().json.op.accion }}",
+            "codigo": "={{ $('Planear').first().json.op.codigo }}",
+            "mesa": "={{ $('Planear').first().json.op.mesa }}",
+            "pedido_id": "={{ $('Planear').first().json.op.pedido_id }}",
+            "nota": "={{ $('Planear').first().json.op.nota }}",
+            "canal": "={{ $('Planear').first().json.op.canal }}",
+            "chat": "={{ $('Planear').first().json.op.chat }}",
+            "cliente": "={{ $('Planear').first().json.op.cliente }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "accion",
+              "displayName": "accion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "codigo",
+              "displayName": "codigo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "mesa",
+              "displayName": "mesa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "pedido_id",
+              "displayName": "pedido_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "nota",
+              "displayName": "nota",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "chat",
+              "displayName": "chat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "cliente",
+              "displayName": "cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e14",
+      "name": "Redactar",
+      "notes": "Why Code: todos los textos y botones del bot en un solo lugar (resumen con precios, recordatorio, estados); como Set serían decenas de ramas. Lógica pura: no llama a nada.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Escribe las respuestas (texto plano, máx. 3 botones) y arma lo que se guarda de la sesión.\nconst p = $('Planear').first().json;\nconst ent = $('Al ser llamado').first().json;\nconst r = p.op ? ($input.first()?.json ?? {}) : null;\nconst resultado = r ? (r.resultado || 'error') : '';\n\nconst RESTAURANTE = 'Demo Wings';\nconst URL_MENU = 'https://demo-wings.netlify.app/';\nconst linkMenu = (m) => `${URL_MENU}?mesa=${m}`;\nconst plata = (n) => '$' + String(Math.round(Number(n) || 0)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\n\nconst B = {\n  mesero: { texto: '🙋 Llamar al mesero', dato: 'mesero' },\n  cuenta: { texto: '🧾 Pedir la cuenta', dato: 'cuenta' },\n  mas: { texto: '📖 Pedir algo más', dato: 'mas' },\n  menu: { texto: '📖 Ver el menú', dato: 'menu' },\n};\nconst AYUDA = [B.mesero, B.cuenta];\nconst DESPUES = [B.cuenta, B.mesero, B.mas];\nconst botonesPendiente = (c) => [\n  { texto: '✅ Confirmar pedido', dato: `confirmar:${c}` },\n  { texto: '📝 Agregar nota', dato: `nota:${c}` },\n  { texto: '✖️ Cancelar', dato: `cancelar:${c}` },\n];\nconst botonSinNota = (c) => [{ texto: '↩️ Sin nota', dato: `sinnota:${c}` }];\n\nlet mesa = p.mesa;\nconst extra = { ...p.extra };\nlet pendiente = p.pendiente;\nlet esperando = '';\nlet cerrar = false;\nlet recordar = false;\nlet guardarSesion = true;\nconst respuestas = [];\nconst avisos = []; // para recepción (el panel, pieza C): pedido confirmado y llamados\nconst decir = (texto, botones = []) => respuestas.push({ texto, botones });\n\nconst nombre = String(ent.nombre || p.sesion.nombre || '').trim().slice(0, 60);\nconst primerNombre = nombre.split(/\\s+/)[0] || '';\nconst saludo = /[a-záéíóúñü]{2,}/i.test(primerNombre) ? `¡Hola, ${primerNombre}! 👋` : '¡Hola! 👋';\nconst PEDIR_QR = 'Para pedir, escanea el código QR que está en tu mesa 📱';\nconst ESTADOS = { nuevo: 'recibido en cocina', 'en preparación': 'en preparación', 'en camino': 'va para tu mesa', entregado: 'entregado' };\nconst estadoLegible = (e) => ESTADOS[e] || e;\n\n// Copia del pedido que se guarda en la sesión: así volver a mostrarlo no gasta Airtable.\nconst copiaDe = (reg) => {\n  const f = reg?.fields ?? {};\n  let lineas = [];\n  try { lineas = JSON.parse(f['Líneas JSON'] || '[]'); } catch { lineas = []; }\n  lineas = (Array.isArray(lineas) ? lineas : []).map((l) => ({\n    nombre: String(l.nombre ?? ''), cantidad: Number(l.cantidad) || 0, subtotal: Number(l.subtotal) || 0, notas: String(l.notas ?? ''),\n  }));\n  return {\n    codigo: String(f['Código'] ?? ''), mesa: Number(f['Mesa']) || mesa, estado: String(f['Estado'] ?? ''),\n    total: Number(f['Total']) || lineas.reduce((t, l) => t + l.subtotal, 0), nota: String(f['Nota'] ?? ''), lineas,\n  };\n};\nconst textoResumen = (c) => [\n  `🧾 Pedido ${c.codigo} · Mesa ${c.mesa}`,\n  '',\n  ...c.lineas.map((l) => `${l.cantidad}× ${l.nombre} — ${plata(l.subtotal)}${l.notas ? `\\n      📝 ${l.notas}` : ''}`),\n  '',\n  `Total: ${plata(c.total)}`,\n  ...(c.nota ? [`📝 Nota: ${c.nota}`] : []),\n].join('\\n');\nconst avisoPendiente = (c) => `⏳ Tu pedido ${c} aún no llega a cocina.`;\n\n// Cualquier respuesta mientras hay un pedido sin confirmar termina con el recordatorio y sus botones.\nconst responder = (texto) => {\n  if (pendiente) {\n    decir(`${texto}\\n\\n${avisoPendiente(pendiente.codigo)}`, botonesPendiente(pendiente.codigo));\n    recordar = true;\n  } else decir(texto, mesa ? AYUDA : []);\n};\nconst responderDespues = (texto) => (pendiente ? responder(texto) : decir(texto, DESPUES));\nconst mostrarPendiente = (encabezado = '', cierre = 'Revísalo y toca ✅ Confirmar pedido para enviarlo 👇') => {\n  if (!pendiente) return;\n  const c = extra.pedido;\n  if (!c) return responder(encabezado || 'Tienes un pedido sin confirmar.');\n  decir(`${encabezado ? `${encabezado}\\n\\n` : ''}${textoResumen(c)}\\n\\n${avisoPendiente(pendiente.codigo)}\\n${cierre}`, botonesPendiente(pendiente.codigo));\n  recordar = true;\n};\nconst soltarPendiente = () => { pendiente = null; delete extra.pedido; };\n\nswitch (p.accion) {\n  case 'en_proceso':\n    guardarSesion = false; // la ejecución que está confirmando guarda la sesión al terminar\n    decir(`⏳ Estoy ${p.en_proceso === 'cancelando' ? 'cancelando' : 'confirmando'} tu pedido, un momento…`);\n    break;\n  case 'nada':\n    guardarSesion = false;\n    break;\n  case 'estado': {\n    // Aviso del restaurante (Wings · Cambiar estado): no cambia la sesión ni los recordatorios.\n    guardarSesion = false;\n    const { codigo, estado } = p.aviso || {};\n    const AVISOS = {\n      'en preparación': `👨‍🍳 Tu pedido ${codigo} ya se está preparando.`,\n      'en camino': `🍗 Tu pedido ${codigo} va para tu mesa.`,\n      entregado: `✅ ¡Buen provecho! Tu pedido ${codigo} ya está en tu mesa.`,\n      cancelado: `✖️ Tu pedido ${codigo} fue cancelado por el restaurante. Si tienes dudas, pídele ayuda al mesero 🙋`,\n    };\n    const texto = codigo ? AVISOS[estado] : '';\n    if (!texto) break;\n    if (pendiente && !p.en_proceso) responder(texto);\n    else decir(texto, estado === 'cancelado' ? [B.mesero, B.menu] : DESPUES);\n    break;\n  }\n  case 'recordar':\n    if (pendiente) {\n      decir(`⏰ ¿Seguimos? Tu pedido ${pendiente.codigo} aún no llega a cocina.\\n\\nToca ✅ Confirmar pedido para enviarlo, o ✖️ Cancelar si ya no lo quieres.`, botonesPendiente(pendiente.codigo));\n    }\n    break;\n  case 'qr_invalido':\n    decir('Ese código QR no es válido 🤔 Pídele ayuda al mesero.');\n    break;\n  case 'muchos_intentos':\n    responder('Hubo varios intentos con códigos de pedido que no encontré 🤔 Espera unos minutos o pídele ayuda al mesero.');\n    break;\n  case 'bienvenida':\n    if (!mesa) decir(PEDIR_QR);\n    else responder(`${saludo} Te damos la bienvenida a ${RESTAURANTE} 🍗\\nEstás en la mesa ${mesa}.\\n\\n📖 Abre el menú, arma tu pedido y vuelve aquí para confirmarlo:\\n${linkMenu(mesa)}`);\n    break;\n  case 'buscar':\n    if (resultado === 'encontrado') {\n      const c = copiaDe(r.registro);\n      const id = r.registro?.id;\n      mesa = c.mesa || mesa;\n      if (c.estado === 'borrador' && id) {\n        pendiente = { pedido_id: id, codigo: c.codigo };\n        extra.pedido = c;\n        mostrarPendiente('¡Recibí tu pedido! 🙌');\n      } else {\n        if (pendiente && pendiente.pedido_id === id) soltarPendiente();\n        if (c.estado === 'cancelado') responder(`El pedido ${c.codigo} fue cancelado ✖️\\nSi quieres, arma uno nuevo en el menú:\\n${linkMenu(mesa)}`);\n        else responderDespues(`✅ Tu pedido ${c.codigo} ya está confirmado (${estadoLegible(c.estado)}). Te aviso aquí cuando cambie.`);\n      }\n    } else if (resultado === 'no_encontrado') {\n      extra.cod_fallos = [...(extra.cod_fallos || []), Date.now()];\n      responder(`No encontré el pedido ${p.codigo} de la mesa ${mesa} 🤔\\nPuede que haya vencido (duran 2 horas). Ármalo de nuevo en el menú:\\n${linkMenu(mesa)}`);\n    } else {\n      responder('No pude revisar tu pedido en este momento 😓 Vuelve a tocar el botón de Telegram en el menú en un momento, o pídele ayuda al mesero.');\n    }\n    break;\n  case 'confirmar':\n    if (resultado === 'confirmado') {\n      const c = { ...(extra.pedido || {}), ...copiaDe(r.registro) };\n      avisos.push({ tipo: 'pedido', id: r.registro?.id || '', codigo: c.codigo, mesa: c.mesa });\n      soltarPendiente();\n      cerrar = true;\n      decir(`¡Listo! ✅ Tu pedido ${c.codigo} ya va para cocina.\\nTotal: ${plata(c.total)}\\n\\nTe aviso aquí cuando lo estén preparando. Si quieres cambiar algo, pídeselo al mesero.`, DESPUES);\n    } else if (resultado === 'ocupado') {\n      guardarSesion = false; // la otra ejecución (el primer toque) guarda la sesión\n      decir('⏳ Ya estoy confirmando tu pedido, dame un momento.');\n    } else if (resultado === 'no_borrador') {\n      const c = copiaDe(r.registro);\n      soltarPendiente();\n      cerrar = true;\n      if (c.estado === 'cancelado') responder(`Ese pedido (${c.codigo}) fue cancelado ✖️ Si quieres, arma uno nuevo en el menú:\\n${linkMenu(mesa)}`);\n      else decir(`✅ Tu pedido ${c.codigo} ya estaba confirmado (${estadoLegible(c.estado)}).`, DESPUES);\n    } else {\n      responder('No pude confirmar tu pedido 😓 Intenta de nuevo con el botón ✅ Confirmar pedido. Si sigue fallando, pídele ayuda al mesero.');\n    }\n    break;\n  case 'cancelar':\n    decir(`¿Seguro que quieres cancelar el pedido ${pendiente.codigo}?`, [\n      { texto: '🗑️ Sí, cancelarlo', dato: `cancelarsi:${pendiente.codigo}` },\n      { texto: '↩️ No, volver', dato: `volver:${pendiente.codigo}` },\n    ]);\n    recordar = true;\n    break;\n  case 'cancelarsi':\n    if (resultado === 'cancelado') {\n      const codigo = pendiente?.codigo;\n      soltarPendiente();\n      cerrar = true;\n      decir(`Listo, cancelé el pedido ${codigo} ✖️\\nSi quieres, arma otro en el menú:\\n${linkMenu(mesa)}`, mesa ? AYUDA : []);\n    } else if (resultado === 'ocupado') {\n      guardarSesion = false;\n      decir('⏳ Un momento, ya estoy procesando tu pedido.');\n    } else if (resultado === 'no_borrador') {\n      const c = copiaDe(r.registro);\n      soltarPendiente();\n      cerrar = true;\n      if (c.estado === 'cancelado') decir(`El pedido ${c.codigo} ya estaba cancelado ✖️`, mesa ? AYUDA : []);\n      else decir(`Tu pedido ${c.codigo} ya fue confirmado y va para cocina, así que no lo puedo cancelar por aquí. Pídele ayuda al mesero 🙋`, DESPUES);\n    } else {\n      responder('No pude cancelar tu pedido 😓 Intenta de nuevo en un momento o pídele ayuda al mesero.');\n    }\n    break;\n  case 'volver':\n  case 'sinnota':\n    cerrar = true;\n    mostrarPendiente();\n    break;\n  case 'nota':\n    esperando = 'nota';\n    decir('📝 Escribe la nota para todo el pedido (máximo 120 caracteres).\\nEj.: traer todo al tiempo, cubiertos extra.', botonSinNota(pendiente.codigo));\n    recordar = true;\n    break;\n  case 'nota_larga':\n    esperando = 'nota';\n    decir(`Esa nota tiene ${p.nota.length} caracteres 😅 Escríbela en máximo 120, porfa.`, botonSinNota(pendiente.codigo));\n    recordar = true;\n    break;\n  case 'guardar_nota':\n    if (resultado === 'nota_guardada') {\n      if (extra.pedido) extra.pedido = { ...extra.pedido, nota: p.nota };\n      mostrarPendiente('📝 Listo, guardé la nota.');\n    } else {\n      responder('No pude guardar la nota 😓 Intenta de nuevo con 📝 Agregar nota.');\n    }\n    break;\n  case 'pedir_confirmar':\n    mostrarPendiente('', '¿Lo confirmamos? Toca ✅ Confirmar pedido 👇 (no lo envío a cocina hasta que lo toques)');\n    break;\n  case 'boton_viejo':\n    cerrar = true;\n    responder('Ese botón es de un pedido que ya no está pendiente.');\n    break;\n  case 'menu':\n  case 'mas':\n    if (!mesa) decir(PEDIR_QR);\n    else responder(`📖 Este es el menú de la mesa ${mesa}:\\n${linkMenu(mesa)}`);\n    break;\n  case 'mesero':\n  case 'cuenta':\n    if (!mesa) decir(PEDIR_QR);\n    else if (resultado === 'ok') {\n      extra.llamados = { ...(extra.llamados && typeof extra.llamados === 'object' ? extra.llamados : {}), [p.accion]: Date.now() };\n      avisos.push({ tipo: p.accion, id: r.llamado_id || '', mesa, detalle: r.detalle || '' });\n      if (p.accion === 'mesero') responder('🙋 Listo, ya le avisé al mesero. Viene en un momento.');\n      else {\n        const pedidos = Array.isArray(r.pedidos) ? r.pedidos : [];\n        responder(pedidos.length ? [\n          `🧾 Tu cuenta · Mesa ${mesa}`,\n          '',\n          ...pedidos.map((x) => `Pedido ${x.codigo} — ${plata(x.total)}${x.estado && x.estado !== 'entregado' ? ` (${estadoLegible(x.estado)})` : ''}`),\n          '',\n          `Total: ${plata(r.total)}`,\n          '',\n          '🙋 Ya le avisé al mesero: viene con tu cuenta.',\n        ].join('\\n') : '🧾 No veo pedidos confirmados tuyos en las últimas 4 horas.\\n\\n🙋 Igual ya le avisé al mesero: viene en un momento.');\n      }\n    } else responder('No pude avisarle al mesero 😓 Intenta de nuevo en un momento.');\n    break;\n  case 'mesero_reciente':\n    responder('🙋 Ya le avisé al mesero hace un momento. Ya viene.');\n    break;\n  case 'cuenta_reciente':\n    responder('🧾 Ya pedí tu cuenta hace un momento. El mesero ya viene con ella.');\n    break;\n  case 'otro':\n    if (pendiente && p.esperando === 'nota') {\n      esperando = 'nota';\n      decir('La nota tiene que ser un mensaje de texto 🙏 Escríbela, porfa.', botonSinNota(pendiente.codigo));\n      recordar = true;\n    } else if (!mesa) decir(`Por ahora solo leo mensajes de texto 🙏\\n\\n${PEDIR_QR}`);\n    else responder(pendiente ? 'Por ahora solo leo mensajes de texto 🙏' : `Por ahora solo leo mensajes de texto 🙏\\n\\nPara pedir, abre el menú de la mesa ${mesa}:\\n${linkMenu(mesa)}`);\n    break;\n  default: { // texto libre: sin IA en la demo (decisión de Mai, 8-nov): remite al menú o al mesero\n    if (!mesa) { decir(PEDIR_QR); break; }\n    const DUDAS = 'Por aquí te ayudo con tu pedido 🍗\\nEn el menú están los ingredientes y alérgenos de cada plato. Para cualquier otra duda, el mesero te ayuda 🙋';\n    responder(pendiente ? DUDAS : `${DUDAS}\\n\\n📖 Menú de la mesa ${mesa}:\\n${linkMenu(mesa)}`);\n  }\n}\n\nconst esRecordatorio = p.accion === 'recordar';\nconst guardar = guardarSesion ? {\n  canal: ent.canal,\n  chat_id: String(ent.chat),\n  nombre,\n  mesa,\n  pedido_id: pendiente?.pedido_id || '',\n  codigo: pendiente?.codigo || '',\n  esperando: pendiente ? esperando : '',\n  ultimo_mensaje: esRecordatorio ? p.sesion.ultimo_mensaje : new Date().toISOString(),\n  recordatorios: esRecordatorio ? p.ronda : 0,\n  limites: JSON.stringify(extra),\n} : null;\n\nreturn [{ json: {\n  respuestas: respuestas.slice(0, 5).map((x) => ({ texto: String(x.texto).slice(0, 3500), botones: (x.botones || []).slice(0, 3) })),\n  avisos,\n  cerrar,\n  recordar: recordar && !!pendiente && !!guardar && !esRecordatorio,\n  guardar,\n} }];"
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e15",
+      "name": "¿Guardar sesión?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b3d5f7a9-0002-4c2e-8d4f-6a8c0e2a4c02",
+              "leftValue": "={{ !!$json.guardar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e05",
+      "name": "Guardar sesión",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "onError": "continueRegularOutput",
+      "position": [
+        1980,
+        -100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "IcVv3u2OGtPtCstP",
+          "cachedResultName": "wings_chats"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "canal",
+              "condition": "eq",
+              "keyValue": "={{ $json.guardar.canal }}"
+            },
+            {
+              "keyName": "chat_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.guardar.chat_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "canal": "={{ $json.guardar.canal }}",
+            "chat_id": "={{ $json.guardar.chat_id }}",
+            "nombre": "={{ $json.guardar.nombre }}",
+            "mesa": "={{ $json.guardar.mesa }}",
+            "pedido_id": "={{ $json.guardar.pedido_id }}",
+            "codigo": "={{ $json.guardar.codigo }}",
+            "esperando": "={{ $json.guardar.esperando }}",
+            "ultimo_mensaje": "={{ $json.guardar.ultimo_mensaje }}",
+            "recordatorios": "={{ $json.guardar.recordatorios }}",
+            "limites": "={{ $json.guardar.limites }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "mesa",
+              "displayName": "mesa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "pedido_id",
+              "displayName": "pedido_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "codigo",
+              "displayName": "codigo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "esperando",
+              "displayName": "esperando",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "ultimo_mensaje",
+              "displayName": "ultimo_mensaje",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "recordatorios",
+              "displayName": "recordatorios",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "limites",
+              "displayName": "limites",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e16",
+      "name": "¿Recordar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b3d5f7a9-0003-4c2e-8d4f-6a8c0e2a4c03",
+              "leftValue": "={{ $('Redactar').first().json.recordar === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e17",
+      "name": "Lanzar recordatorio",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        2420,
+        -100
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "9KJZHznSHmhgHKIh",
+          "mode": "id",
+          "cachedResultName": "Wings · Recordar confirmación"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "canal": "={{ $('Redactar').first().json.guardar.canal }}",
+            "chat": "={{ $('Redactar').first().json.guardar.chat_id }}",
+            "pedido_id": "={{ $('Redactar').first().json.guardar.pedido_id }}",
+            "desde": "={{ $('Redactar').first().json.guardar.ultimo_mensaje }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "chat",
+              "displayName": "chat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "pedido_id",
+              "displayName": "pedido_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "desde",
+              "displayName": "desde",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e06",
+      "name": "Return",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b2d4f6a8-0001-4c1e-9a3b-5d7f9b1c3e01",
+              "name": "respuestas",
+              "value": "={{ $('Redactar').first().json.respuestas }}",
+              "type": "array"
+            },
+            {
+              "id": "b2d4f6a8-0002-4c1e-9a3b-5d7f9b1c3e02",
+              "name": "avisos",
+              "value": "={{ $('Redactar').first().json.avisos }}",
+              "type": "array"
+            },
+            {
+              "id": "b2d4f6a8-0003-4c1e-9a3b-5d7f9b1c3e03",
+              "name": "cerrar",
+              "value": "={{ $('Redactar').first().json.cerrar }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e19",
+      "name": "Marcar en proceso",
+      "notes": "Mientras Airtable confirma o cancela, otro mensaje del mismo chat recibe 'un momento' (ver Planear). Vale 90 s.",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [
+        1100,
+        -360
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "IcVv3u2OGtPtCstP",
+          "cachedResultName": "wings_chats"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "canal",
+              "condition": "eq",
+              "keyValue": "={{ $('Al ser llamado').first().json.canal }}"
+            },
+            {
+              "keyName": "chat_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Al ser llamado').first().json.chat }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "esperando": "={{ ($('Planear').first().json.op.accion === 'confirmar' ? 'confirmando:' : 'cancelando:') + $now.toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "esperando",
+              "displayName": "esperando",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e20",
+      "name": "¿Qué toca?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        -260
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "b3d5f7a9-0005-4c2e-8d4f-6a8c0e2a4c05",
+                    "leftValue": "={{ $json.op.accion }}",
+                    "rightValue": "confirmar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "b3d5f7a9-0006-4c2e-8d4f-6a8c0e2a4c06",
+                    "leftValue": "={{ $json.op.accion }}",
+                    "rightValue": "cancelar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "confirmar o cancelar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "b3d5f7a9-0007-4c2e-8d4f-6a8c0e2a4c07",
+                    "leftValue": "={{ $json.op.accion }}",
+                    "rightValue": "cuenta",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "b3d5f7a9-0008-4c2e-8d4f-6a8c0e2a4c08",
+                    "leftValue": "={{ $json.op.accion }}",
+                    "rightValue": "mesero",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "cuenta o mesero"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "buscar o nota"
+        }
+      }
+    },
+    {
+      "id": "a1c3e5f7-1b2d-4f6a-8c0e-3a5b7c9d1e21",
+      "name": "Llamado en Airtable",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        1320,
+        -40
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "wwkWfJLz8nru03XX",
+          "mode": "id",
+          "cachedResultName": "Wings · Llamado (cuenta y mesero)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "={{ $('Planear').first().json.op.accion }}",
+            "mesa": "={{ $('Planear').first().json.op.mesa }}",
+            "canal": "={{ $('Planear').first().json.op.canal }}",
+            "chat": "={{ $('Planear').first().json.op.chat }}",
+            "cliente": "={{ $('Planear').first().json.op.cliente }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "mesa",
+              "displayName": "mesa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "chat",
+              "displayName": "chat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "cliente",
+              "displayName": "cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Al ser llamado": {
+      "main": [
+        [
+          {
+            "node": "Leer sesión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer sesión": {
+      "main": [
+        [
+          {
+            "node": "Planear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planear": {
+      "main": [
+        [
+          {
+            "node": "¿Toca Airtable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Toca Airtable?": {
+      "main": [
+        [
+          {
+            "node": "¿Qué toca?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Redactar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido en Airtable": {
+      "main": [
+        [
+          {
+            "node": "Redactar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redactar": {
+      "main": [
+        [
+          {
+            "node": "¿Guardar sesión?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Guardar sesión?": {
+      "main": [
+        [
+          {
+            "node": "Guardar sesión",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Recordar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar sesión": {
+      "main": [
+        [
+          {
+            "node": "¿Recordar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Recordar?": {
+      "main": [
+        [
+          {
+            "node": "Lanzar recordatorio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lanzar recordatorio": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar en proceso": {
+      "main": [
+        [
+          {
+            "node": "Pedido en Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Qué toca?": {
+      "main": [
+        [
+          {
+            "node": "Marcar en proceso",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Llamado en Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pedido en Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Llamado en Airtable": {
+      "main": [
+        [
+          {
+            "node": "Redactar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

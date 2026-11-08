@@ -1,0 +1,420 @@
+{
+  "name": "Wings · Llamado (cuenta y mesero)",
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "id": "c2e4a6b8-0001-4d3f-9a5c-1e3f5a7c9b01",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -420
+      ],
+      "parameters": {
+        "content": "## Wings · Llamado (cuenta y mesero)\nCuando un cliente pide la cuenta o llama al mesero desde el chat. Sin nada de Telegram: lo llama *Wings · Mesas*.\n\n**Entra**: `tipo` (cuenta | mesero), `mesa`, `canal` (telegram/whatsapp/prueba), `chat`, `cliente` (todo texto).\n\n**Sale 1 item**: `resultado` (ok | error), `llamado_id`, `tipo`, `detalle`, `pedidos` [{ codigo, total, estado }], `total` y, si falla, `motivo`.\n- mesero → crea el llamado en Airtable (tabla Llamados, estado pendiente). 1 llamada.\n- cuenta → busca los pedidos confirmados de ese chat en las últimas 4 horas (ni borradores ni cancelados) y crea el llamado con el total. 2 llamadas.\n\nEl límite de un aviso igual cada 3 minutos lo pone *Wings · Mesas* (sesión del chat). Recepción lo marca atendido con *Wings · Cambiar estado*.",
+        "height": 380,
+        "width": 680,
+        "color": 4
+      }
+    },
+    {
+      "id": "c2e4a6b8-0002-4d3f-9a5c-1e3f5a7c9b02",
+      "name": "Al ser llamado",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "tipo",
+              "type": "string"
+            },
+            {
+              "name": "mesa",
+              "type": "string"
+            },
+            {
+              "name": "canal",
+              "type": "string"
+            },
+            {
+              "name": "chat",
+              "type": "string"
+            },
+            {
+              "name": "cliente",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c2e4a6b8-0003-4d3f-9a5c-1e3f5a7c9b03",
+      "name": "¿Entrada válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d3f5b7c9-0001-4e4a-8b6d-2f4a6b8d0c01",
+              "leftValue": "={{ ['cuenta', 'mesero'].includes($json.tipo) && /^[1-9]\\d?$/.test(String($json.mesa)) && ['telegram', 'whatsapp', 'prueba'].includes($json.canal) && /^[A-Za-z0-9_-]{1,64}$/.test(String($json.chat)) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c2e4a6b8-0004-4d3f-9a5c-1e3f5a7c9b04",
+      "name": "¿Es la cuenta?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d3f5b7c9-0002-4e4a-8b6d-2f4a6b8d0c02",
+              "leftValue": "={{ $('Al ser llamado').first().json.tipo }}",
+              "rightValue": "cuenta",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c2e4a6b8-0005-4d3f-9a5c-1e3f5a7c9b05",
+      "name": "Pedidos de la cuenta",
+      "notes": "Why HTTP: igual que el resto del proyecto (filterByFormula + sort + maxRecords en una sola llamada).",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        660,
+        -200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filterByFormula",
+              "value": "={{ \"AND({Canal}='\" + $('Al ser llamado').first().json.canal + \"', {Chat}='\" + String($('Al ser llamado').first().json.chat).replace(/[^A-Za-z0-9_-]/g, '') + \"', OR({Estado}='nuevo', {Estado}='en preparación', {Estado}='en camino', {Estado}='entregado'), IS_AFTER({Confirmado}, DATEADD(NOW(), -4, 'hours')))\" }}"
+            },
+            {
+              "name": "maxRecords",
+              "value": "20"
+            },
+            {
+              "name": "sort[0][field]",
+              "value": "Confirmado"
+            },
+            {
+              "name": "sort[0][direction]",
+              "value": "asc"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "c2e4a6b8-0006-4d3f-9a5c-1e3f5a7c9b06",
+      "name": "Armar llamado",
+      "notes": "Why Code: Set considerado — el detalle necesita la suma y el formato de plata de la misma lista, y sirve para los dos casos (con o sin la búsqueda de la cuenta).",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Arma el detalle del llamado y, si es la cuenta, la lista de pedidos con el total.\nconst ent = $('Al ser llamado').first().json;\nlet registros = [];\ntry { registros = $('Pedidos de la cuenta').first()?.json?.records || []; } catch { registros = []; } // si es el mesero, no hubo búsqueda\nconst plata = (n) => '$' + String(Math.round(Number(n) || 0)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\nconst pedidos = registros.map((r) => ({\n  codigo: String(r.fields?.['Código'] ?? ''),\n  total: Number(r.fields?.Total) || 0,\n  estado: String(r.fields?.Estado ?? ''),\n}));\nconst total = pedidos.reduce((t, p) => t + p.total, 0);\nconst mesa = Number(ent.mesa);\nlet detalle = `Mesa ${mesa} llama al mesero`;\nif (ent.tipo === 'cuenta') {\n  detalle = `Mesa ${mesa} pide la cuenta · ` + (pedidos.length\n    ? `${pedidos.length} ${pedidos.length === 1 ? 'pedido' : 'pedidos'} por el chat: ${plata(total)}`\n    : 'sin pedidos por el chat');\n}\nreturn [{ json: { detalle, pedidos, total, mesa, cliente: String(ent.cliente ?? '').slice(0, 60) } }];"
+      }
+    },
+    {
+      "id": "c2e4a6b8-0007-4d3f-9a5c-1e3f5a7c9b07",
+      "name": "Crear llamado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ typecast: false, records: [{ fields: { 'Detalle': $json.detalle, 'Mesa': $json.mesa, 'Tipo': $('Al ser llamado').first().json.tipo, 'Estado': 'pendiente', 'Creado': $now.toISO(), 'Canal': $('Al ser llamado').first().json.canal, 'Chat': $('Al ser llamado').first().json.chat, 'Cliente': $json.cliente } }] }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "c2e4a6b8-0008-4d3f-9a5c-1e3f5a7c9b08",
+      "name": "Return",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e4a6c8d0-0001-4f5b-9c7e-3a5c7d9e1f01",
+              "name": "resultado",
+              "value": "ok",
+              "type": "string"
+            },
+            {
+              "id": "e4a6c8d0-0002-4f5b-9c7e-3a5c7d9e1f02",
+              "name": "llamado_id",
+              "value": "={{ $json.records?.[0]?.id ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e4a6c8d0-0003-4f5b-9c7e-3a5c7d9e1f03",
+              "name": "tipo",
+              "value": "={{ $('Al ser llamado').first().json.tipo }}",
+              "type": "string"
+            },
+            {
+              "id": "e4a6c8d0-0004-4f5b-9c7e-3a5c7d9e1f04",
+              "name": "detalle",
+              "value": "={{ $('Armar llamado').first().json.detalle }}",
+              "type": "string"
+            },
+            {
+              "id": "e4a6c8d0-0005-4f5b-9c7e-3a5c7d9e1f05",
+              "name": "pedidos",
+              "value": "={{ $('Armar llamado').first().json.pedidos }}",
+              "type": "array"
+            },
+            {
+              "id": "e4a6c8d0-0006-4f5b-9c7e-3a5c7d9e1f06",
+              "name": "total",
+              "value": "={{ $('Armar llamado').first().json.total }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c2e4a6b8-0009-4d3f-9a5c-1e3f5a7c9b09",
+      "name": "Resultado error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "executeOnce": true,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e4a6c8d0-0007-4f5b-9c7e-3a5c7d9e1f07",
+              "name": "resultado",
+              "value": "error",
+              "type": "string"
+            },
+            {
+              "id": "e4a6c8d0-0008-4f5b-9c7e-3a5c7d9e1f08",
+              "name": "llamado_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "e4a6c8d0-0009-4f5b-9c7e-3a5c7d9e1f09",
+              "name": "tipo",
+              "value": "={{ $('Al ser llamado').first().json.tipo ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e4a6c8d0-0010-4f5b-9c7e-3a5c7d9e1f10",
+              "name": "pedidos",
+              "value": "={{ [] }}",
+              "type": "array"
+            },
+            {
+              "id": "e4a6c8d0-0011-4f5b-9c7e-3a5c7d9e1f11",
+              "name": "total",
+              "value": "={{ 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "e4a6c8d0-0012-4f5b-9c7e-3a5c7d9e1f12",
+              "name": "motivo",
+              "value": "={{ typeof $json.error === 'string' ? $json.error : ($json.error?.message || $json.message || 'entrada no válida') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Al ser llamado": {
+      "main": [
+        [
+          {
+            "node": "¿Entrada válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Entrada válida?": {
+      "main": [
+        [
+          {
+            "node": "¿Es la cuenta?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es la cuenta?": {
+      "main": [
+        [
+          {
+            "node": "Pedidos de la cuenta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Armar llamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedidos de la cuenta": {
+      "main": [
+        [
+          {
+            "node": "Armar llamado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar llamado": {
+      "main": [
+        [
+          {
+            "node": "Crear llamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear llamado": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

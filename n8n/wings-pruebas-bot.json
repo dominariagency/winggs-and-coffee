@@ -1,0 +1,504 @@
+{
+  "name": "Wings · Pruebas del bot",
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "f3b5d7e9-0001-4a1c-9b3d-7e9b1d3f5a01",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -340
+      ],
+      "parameters": {
+        "content": "## Wings · Pruebas del bot\n`POST /webhook/wings/prueba-bot` para probar *Wings · Mesas* **sin Telegram** (canal `prueba`). Lo usa `npm run test:bot`.\n\n- `{ chat, nombre, tipo, texto, dato }` → responde lo que contestaría el bot (`respuestas`, `cerrar`, `avisos`).\n- `{ tipo: 'ver_sesion', chat }` → devuelve la fila de `wings_chats` (para revisar recordatorios).\n- `{ tipo: 'estado', chat, objeto: 'pedido' | 'llamado', id, accion }` → llama a *Wings · Cambiar estado* (hace de recepción mientras no exista el panel). Sirve con cualquier pedido, también los de Telegram: así se prueban los avisos en el celular.\n\n**Solo acepta llamadas hechas desde este PC** (`localhost`, sin `x-forwarded-for`): lo que entra por ngrok recibe 403.",
+        "height": 330,
+        "width": 620,
+        "color": 4
+      }
+    },
+    {
+      "id": "f3b5d7e9-0002-4a1c-9b3d-7e9b1d3f5a02",
+      "name": "Webhook",
+      "webhookId": "a4c6e8f0-0001-4b2d-8c4e-8f0a2c4e6b01",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wings/prueba-bot",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "f3b5d7e9-0003-4a1c-9b3d-7e9b1d3f5a03",
+      "name": "¿Desde este PC?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b5d7f9a1-0001-4c3e-9d5f-9a1b3c5d7e01",
+              "leftValue": "={{ /^(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test($json.headers?.host ?? '') && !$json.headers?.['x-forwarded-for'] && /^prueba-[a-z0-9-]{1,40}$/.test($json.body?.chat ?? '') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f3b5d7e9-0004-4a1c-9b3d-7e9b1d3f5a04",
+      "name": "Rechazar",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'solo_local', mensaje: 'Este endpoint solo acepta llamadas desde el PC de n8n, con chat prueba-...' }) }}",
+        "options": {
+          "responseCode": 403
+        }
+      }
+    },
+    {
+      "id": "f3b5d7e9-0005-4a1c-9b3d-7e9b1d3f5a05",
+      "name": "¿Ver sesión?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        -20
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b5d7f9a1-0002-4c3e-9d5f-9a1b3c5d7e02",
+              "leftValue": "={{ $json.body.tipo }}",
+              "rightValue": "ver_sesion",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f3b5d7e9-0006-4a1c-9b3d-7e9b1d3f5a06",
+      "name": "Leer sesión",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "position": [
+        660,
+        -140
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "IcVv3u2OGtPtCstP",
+          "cachedResultName": "wings_chats"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "canal",
+              "condition": "eq",
+              "keyValue": "prueba"
+            },
+            {
+              "keyName": "chat_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.body.chat }}"
+            }
+          ]
+        },
+        "limit": 1
+      }
+    },
+    {
+      "id": "f3b5d7e9-0007-4a1c-9b3d-7e9b1d3f5a07",
+      "name": "Responder sesión",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, sesion: $json.chat_id ? $json : null }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "f3b5d7e9-0008-4a1c-9b3d-7e9b1d3f5a08",
+      "name": "Agente de mesas",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        880,
+        140
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "4Zjq7zHqiocJbQSq",
+          "mode": "id",
+          "cachedResultName": "Wings · Mesas (agente)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "canal": "prueba",
+            "chat": "={{ $json.body.chat }}",
+            "nombre": "={{ $json.body.nombre ?? '' }}",
+            "tipo": "={{ $json.body.tipo ?? '' }}",
+            "texto": "={{ $json.body.texto ?? '' }}",
+            "dato": "={{ $json.body.dato ?? '' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "chat",
+              "displayName": "chat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "dato",
+              "displayName": "dato",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "f3b5d7e9-0009-4a1c-9b3d-7e9b1d3f5a09",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: !$json.error, error: $json.error ?? null, respuestas: $json.respuestas ?? [], cerrar: $json.cerrar ?? false, avisos: $json.avisos ?? [] }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "f3b5d7e9-0010-4a1c-9b3d-7e9b1d3f5a10",
+      "name": "¿Cambiar estado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "b5d7f9a1-0003-4c3e-9d5f-9a1b3c5d7e03",
+              "leftValue": "={{ $json.body.tipo }}",
+              "rightValue": "estado",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f3b5d7e9-0011-4a1c-9b3d-7e9b1d3f5a11",
+      "name": "Cambiar estado",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        880,
+        -20
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "c4YvF8xjDgQX3BpH",
+          "mode": "id",
+          "cachedResultName": "Wings · Cambiar estado"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "={{ $json.body.objeto ?? '' }}",
+            "id": "={{ $json.body.id ?? '' }}",
+            "accion": "={{ $json.body.accion ?? '' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "accion",
+              "displayName": "accion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "f3b5d7e9-0012-4a1c-9b3d-7e9b1d3f5a12",
+      "name": "Responder estado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -20
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({ ok: !$json.error }, $json)) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "¿Desde este PC?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Desde este PC?": {
+      "main": [
+        [
+          {
+            "node": "¿Ver sesión?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rechazar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ver sesión?": {
+      "main": [
+        [
+          {
+            "node": "Leer sesión",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Cambiar estado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer sesión": {
+      "main": [
+        [
+          {
+            "node": "Responder sesión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente de mesas": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Cambiar estado?": {
+      "main": [
+        [
+          {
+            "node": "Cambiar estado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agente de mesas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cambiar estado": {
+      "main": [
+        [
+          {
+            "node": "Responder estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

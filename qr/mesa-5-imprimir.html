@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>QR · Mesa 5</title>
+<!-- Tarjeta para imprimir (abrir en Chrome → Imprimir). Archivo local: no se publica. -->
+<style>
+  @page { size: A4; margin: 15mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: #1b1b1b; font-family: system-ui, "Segoe UI", Arial, sans-serif; }
+  .tarjeta {
+    width: 100mm; margin: 10mm auto; padding: 8mm 8mm 7mm;
+    border: 0.6mm solid #1b1b1b; border-radius: 5mm; text-align: center;
+  }
+  .marca { font-size: 7mm; font-weight: 800; letter-spacing: 0.2mm; }
+  .mesa { margin-top: 1mm; font-size: 12mm; font-weight: 800; line-height: 1; }
+  .qr { display: block; width: 70mm; height: 70mm; margin: 5mm auto 4mm; }
+  .paso { font-size: 4.6mm; font-weight: 700; }
+  .detalle { margin-top: 1.5mm; font-size: 3.6mm; color: #444; }
+</style>
+</head>
+<body>
+  <div class="tarjeta">
+    <div class="marca">🍗 Demo Wings</div>
+    <div class="mesa">Mesa 5</div>
+    <img class="qr" src="mesa-5.svg" alt="Código QR de la mesa 5">
+    <div class="paso">Escanea con la cámara y pide desde tu mesa</div>
+    <div class="detalle">Se abre el chat en Telegram con el menú</div>
+  </div>
+</body>
+</html>

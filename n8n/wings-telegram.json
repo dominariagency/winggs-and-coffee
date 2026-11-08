@@ -1,0 +1,1171 @@
+{
+  "name": "Wings · Telegram",
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c01",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -420
+      ],
+      "parameters": {
+        "content": "## Wings · Telegram\nEl **único** flujo que habla con el bot @mesasdemowingsbot (un bot admite un solo webhook). Para WhatsApp se hace un \"Wings · WhatsApp\" con el mismo contrato.\n\n- **Chat privado** → si es un botón, le quita el \"cargando\"; si es un mensaje, muestra \"escribiendo…\". Luego llama a *Wings · Mesas (agente)* y, si responde `cerrar`, quita los botones del mensaje tocado.\n- **Grupo** → solo atiende `/recepcion` (responde el id del grupo). Lo demás se ignora.\n- **Enviar (otros flujos)**: entrada para que otros flujos manden mensajes: `chat` + `respuestas` [{ texto, botones: [{ texto, dato }] }].\n\nLas respuestas salen **una por una y en orden**. El nodo de Telegram no acepta una lista de botones de tamaño variable, por eso hay un nodo de envío para 0, 1, 2 y 3 botones (máximo 3, como en WhatsApp).\n\nNo usar \"Listen for test event\" aquí: le cambia el webhook al bot.",
+        "height": 380,
+        "width": 640,
+        "color": 4
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c02",
+      "name": "Telegram",
+      "webhookId": "d4f6b8c0-3e5a-4b7d-9f2b-5c7e9a1b3d01",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c03",
+      "name": "Leer update",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e5a7c9d1-0001-4b2c-8d3e-6f8a0b2c4d01",
+              "name": "chat_id",
+              "value": "={{ String($json.message?.chat?.id ?? $json.callback_query?.message?.chat?.id ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "e5a7c9d1-0002-4b2c-8d3e-6f8a0b2c4d02",
+              "name": "chat_tipo",
+              "value": "={{ $json.message?.chat?.type ?? $json.callback_query?.message?.chat?.type ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e5a7c9d1-0003-4b2c-8d3e-6f8a0b2c4d03",
+              "name": "nombre",
+              "value": "={{ $json.message?.from?.first_name ?? $json.callback_query?.from?.first_name ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e5a7c9d1-0004-4b2c-8d3e-6f8a0b2c4d04",
+              "name": "tipo",
+              "value": "={{ $json.callback_query ? 'boton' : (/^\\/start(@\\w+)?(\\s|$)/.test($json.message?.text ?? '') ? 'inicio' : (typeof $json.message?.text === 'string' ? 'texto' : 'otro')) }}",
+              "type": "string"
+            },
+            {
+              "id": "e5a7c9d1-0005-4b2c-8d3e-6f8a0b2c4d05",
+              "name": "texto",
+              "value": "={{ $json.message?.text ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e5a7c9d1-0006-4b2c-8d3e-6f8a0b2c4d06",
+              "name": "dato",
+              "value": "={{ $json.callback_query ? ($json.callback_query.data ?? '') : (($json.message?.text ?? '').match(/^\\/start(?:@\\w+)?\\s+(\\S{1,64})/)?.[1] ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "e5a7c9d1-0007-4b2c-8d3e-6f8a0b2c4d07",
+              "name": "callback_id",
+              "value": "={{ $json.callback_query?.id ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e5a7c9d1-0010-4b2c-8d3e-6f8a0b2c4d10",
+              "name": "mensaje_id",
+              "value": "={{ String($json.callback_query?.message?.message_id ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "e5a7c9d1-0011-4b2c-8d3e-6f8a0b2c4d11",
+              "name": "mensaje_texto",
+              "value": "={{ $json.callback_query?.message?.text ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c04",
+      "name": "¿Dónde?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "f6b8d0e2-0001-4c3d-9e4f-7a9b1c3d5e01",
+                    "leftValue": "={{ $json.chat_tipo }}",
+                    "rightValue": "private",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "privado"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "f6b8d0e2-0002-4c3d-9e4f-7a9b1c3d5e02",
+                    "leftValue": "={{ $json.chat_tipo }}",
+                    "rightValue": "group",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "f6b8d0e2-0003-4c3d-9e4f-7a9b1c3d5e03",
+                    "leftValue": "={{ $json.chat_tipo }}",
+                    "rightValue": "supergroup",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "grupo"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c05",
+      "name": "¿Es botón?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f6b8d0e2-0004-4c3d-9e4f-7a9b1c3d5e04",
+              "leftValue": "={{ $json.callback_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c06",
+      "name": "Quitar cargando",
+      "webhookId": "d4f6b8c0-3e5a-4b7d-9f2b-5c7e9a1b3d02",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        880,
+        -200
+      ],
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{ $('Leer update').first().json.callback_id }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c07",
+      "name": "Mostrar escribiendo",
+      "webhookId": "d4f6b8c0-3e5a-4b7d-9f2b-5c7e9a1b3d03",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "operation": "sendChatAction",
+        "chatId": "={{ $('Leer update').first().json.chat_id }}"
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c08",
+      "name": "Agente de mesas",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueErrorOutput",
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "4Zjq7zHqiocJbQSq",
+          "mode": "id",
+          "cachedResultName": "Wings · Mesas (agente)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "canal": "telegram",
+            "chat": "={{ $('Leer update').first().json.chat_id }}",
+            "nombre": "={{ $('Leer update').first().json.nombre }}",
+            "tipo": "={{ $('Leer update').first().json.tipo }}",
+            "texto": "={{ $('Leer update').first().json.texto }}",
+            "dato": "={{ $('Leer update').first().json.dato }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "chat",
+              "displayName": "chat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "texto",
+              "displayName": "texto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "dato",
+              "displayName": "dato",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c09",
+      "name": "Preparar envío",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1980,
+        -160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e5a7c9d1-0008-4b2c-8d3e-6f8a0b2c4d08",
+              "name": "chat",
+              "value": "={{ $('Leer update').first().json.chat_id }}",
+              "type": "string"
+            },
+            {
+              "id": "e5a7c9d1-0009-4b2c-8d3e-6f8a0b2c4d09",
+              "name": "respuestas",
+              "value": "={{ $('Agente de mesas').first().json.respuestas ?? [] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c10",
+      "name": "Enviar (otros flujos)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        160
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "chat",
+              "type": "string"
+            },
+            {
+              "name": "respuestas",
+              "type": "array"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c11",
+      "name": "Separar respuestas",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "fieldToSplitOut": "respuestas",
+        "include": "selectedOtherFields",
+        "fieldsToInclude": "chat",
+        "options": {
+          "destinationFieldName": "respuesta"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c12",
+      "name": "Una por una",
+      "notes": "Manda las respuestas en orden: con varias salidas del Switch, n8n correría primero una rama completa y las desordenaría.",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c13",
+      "name": "¿Cuántos botones?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        2200,
+        100
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "f6b8d0e2-0005-4c3d-9e4f-7a9b1c3d5e05",
+                    "leftValue": "={{ ($json.respuesta?.botones || []).length }}",
+                    "rightValue": 0,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "0"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "f6b8d0e2-0006-4c3d-9e4f-7a9b1c3d5e06",
+                    "leftValue": "={{ ($json.respuesta?.botones || []).length }}",
+                    "rightValue": 1,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "1"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "f6b8d0e2-0007-4c3d-9e4f-7a9b1c3d5e07",
+                    "leftValue": "={{ ($json.respuesta?.botones || []).length }}",
+                    "rightValue": 2,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "2"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "f6b8d0e2-0008-4c3d-9e4f-7a9b1c3d5e08",
+                    "leftValue": "={{ ($json.respuesta?.botones || []).length }}",
+                    "rightValue": 3,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "3"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c14",
+      "name": "Enviar sin botones",
+      "webhookId": "d4f6b8c0-3e5a-4b7d-9f2b-5c7e9a1b3d04",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        2440,
+        -140
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ String($json.respuesta?.texto ?? '').slice(0, 4000).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c15",
+      "name": "Enviar con 1 botón",
+      "webhookId": "d4f6b8c0-3e5a-4b7d-9f2b-5c7e9a1b3d05",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        2440,
+        20
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ String($json.respuesta?.texto ?? '').slice(0, 4000).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.respuesta.botones[0].texto }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.respuesta.botones[0].dato }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c16",
+      "name": "Enviar con 2 botones",
+      "webhookId": "d4f6b8c0-3e5a-4b7d-9f2b-5c7e9a1b3d06",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        2440,
+        180
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ String($json.respuesta?.texto ?? '').slice(0, 4000).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.respuesta.botones[0].texto }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.respuesta.botones[0].dato }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.respuesta.botones[1].texto }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.respuesta.botones[1].dato }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c17",
+      "name": "Enviar con 3 botones",
+      "webhookId": "d4f6b8c0-3e5a-4b7d-9f2b-5c7e9a1b3d07",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        2440,
+        340
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ String($json.respuesta?.texto ?? '').slice(0, 4000).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.respuesta.botones[0].texto }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.respuesta.botones[0].dato }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.respuesta.botones[1].texto }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.respuesta.botones[1].dato }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.respuesta.botones[2].texto }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.respuesta.botones[2].dato }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c18",
+      "name": "Responder si falla",
+      "webhookId": "d4f6b8c0-3e5a-4b7d-9f2b-5c7e9a1b3d08",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        1540,
+        -360
+      ],
+      "parameters": {
+        "chatId": "={{ $('Leer update').first().json.chat_id }}",
+        "text": "Uy, tuve un problema técnico 😅 ¿Me escribes de nuevo, porfa? Si es urgente, pídele ayuda al mesero.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c19",
+      "name": "¿Es /recepcion?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f6b8d0e2-0009-4c3d-9e4f-7a9b1c3d5e09",
+              "leftValue": "={{ $json.texto.trim() }}",
+              "rightValue": "^/recepcion(@\\w+)?$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c20",
+      "name": "Responder id del grupo",
+      "webhookId": "d4f6b8c0-3e5a-4b7d-9f2b-5c7e9a1b3d09",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        880,
+        180
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "=✅ Listo. Id de este grupo: {{ $json.chat_id }}\n\nPásale este número a quien configura el bot para conectar este grupo como Recepción.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c21",
+      "name": "¿Quitar botones?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        -160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "f6b8d0e2-0010-4c3d-9e4f-7a9b1c3d5e10",
+              "leftValue": "={{ $json.cerrar === true && $('Leer update').first().json.tipo === 'boton' && !!$('Leer update').first().json.mensaje_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3e5a7b9-2d4f-4a6c-8e1a-4b6d8f0a2c22",
+      "name": "Quitar botones",
+      "webhookId": "1cab1e83-f2a7-41bd-a8b2-122e8da12824",
+      "notes": "Edita el mensaje que se tocó con el mismo texto y sin botones (así no se puede volver a tocar Confirmar).",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        1760,
+        -260
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "editMessageText",
+        "messageType": "message",
+        "chatId": "={{ $('Leer update').first().json.chat_id }}",
+        "messageId": "={{ $('Leer update').first().json.mensaje_id }}",
+        "text": "={{ $('Leer update').first().json.mensaje_texto || '—' }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram": {
+      "main": [
+        [
+          {
+            "node": "Leer update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer update": {
+      "main": [
+        [
+          {
+            "node": "¿Dónde?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Dónde?": {
+      "main": [
+        [
+          {
+            "node": "¿Es botón?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Es /recepcion?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es botón?": {
+      "main": [
+        [
+          {
+            "node": "Quitar cargando",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mostrar escribiendo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mostrar escribiendo": {
+      "main": [
+        [
+          {
+            "node": "Agente de mesas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente de mesas": {
+      "main": [
+        [
+          {
+            "node": "¿Quitar botones?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder si falla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar envío": {
+      "main": [
+        [
+          {
+            "node": "Separar respuestas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar (otros flujos)": {
+      "main": [
+        [
+          {
+            "node": "Separar respuestas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar respuestas": {
+      "main": [
+        [
+          {
+            "node": "Una por una",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Una por una": {
+      "main": [
+        [],
+        [
+          {
+            "node": "¿Cuántos botones?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Cuántos botones?": {
+      "main": [
+        [
+          {
+            "node": "Enviar sin botones",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar con 1 botón",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar con 2 botones",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar con 3 botones",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar sin botones": {
+      "main": [
+        [
+          {
+            "node": "Una por una",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar con 1 botón": {
+      "main": [
+        [
+          {
+            "node": "Una por una",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar con 2 botones": {
+      "main": [
+        [
+          {
+            "node": "Una por una",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar con 3 botones": {
+      "main": [
+        [
+          {
+            "node": "Una por una",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es /recepcion?": {
+      "main": [
+        [
+          {
+            "node": "Responder id del grupo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "¿Quitar botones?": {
+      "main": [
+        [
+          {
+            "node": "Quitar botones",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar envío",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quitar botones": {
+      "main": [
+        [
+          {
+            "node": "Preparar envío",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quitar cargando": {
+      "main": [
+        [
+          {
+            "node": "Agente de mesas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

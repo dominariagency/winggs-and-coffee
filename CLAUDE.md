@@ -5,7 +5,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Estado actual
 - **Pieza A (menú web + pedido en borrador): terminada y publicada** el 6-nov-2026 en
   https://demo-wings.netlify.app/ (link de una mesa: `https://demo-wings.netlify.app/?mesa=5`).
-- Siguiente: **pieza B** (bot de mesas en Telegram).
+- **Pieza B (bot de mesas en Telegram): terminada** el 8-nov-2026 (plan en
+  `C:\Users\MAICOL\.claude\plans\proyecto-sistema-de-pedidos-snappy-rocket.md`). Probada en el
+  celular: bienvenida, confirmar pedido (nota, confirmar, cancelar, recordatorios a los 5 y 15 min),
+  estados con aviso al cliente, la cuenta y el mesero (pedido XUUH). `npm run test:bot` pasa.
+  La página web no cambió: no hubo que volver a publicar en Netlify.
+  Decisiones de Mai para que la demo sea sencilla ("cuando toque el proyecto real, le metemos todo"):
+  - **Sin grupo de Telegram** (7-nov): recepción será el panel en vivo (pieza C). Mientras tanto, los
+    estados se cambian desde el webhook de pruebas (solo este PC).
+  - **Sin dudas con IA** (8-nov): al texto libre el bot responde fijo que en el menú están los
+    ingredientes y alérgenos, y que para otra duda está el mesero.
+  - **Un solo QR, el de la mesa 5** (8-nov), en `qr/`.
+  - **Sin limpieza semanal** (8-nov): los borradores viejos se quedan en "borrador" y las sesiones y
+    candados se quedan en las Data Tables.
+- **Siguiente: pieza C (panel de recepción en vivo)**, con su propio plan y las decisiones de Mai.
+  Ya decidido: lee una copia que n8n mantiene al día (no Airtable a cada rato), filtra el canal
+  `prueba`, usa Wings · Cambiar estado y, al cancelar, pregunta "¿Seguro?" en un diálogo. Por
+  decidir: si se puede cancelar un pedido que ya está "en preparación" (hoy solo desde "nuevo").
 
 ## Qué es
 Sistema de pedidos por QR + WhatsApp para un restaurante de 3 pisos, cliente de Dominari
@@ -49,6 +65,7 @@ Un agente por flujo, cada uno con su propio contexto.
 - `npm run menu` → sirve `menu/` en http://localhost:3000 (abrir con `?mesa=5`). Desde el celular en la misma WiFi: `http://192.168.0.112:3000/?mesa=5`.
 - `npm test` → pruebas de la lógica de la página (`pruebas/*.test.mjs`, sin red).
 - `npm run test:pedido` → pruebas contra n8n real (`pruebas/integracion/`). Crean borradores reales en las mesas 9 a 11 y gastan ~20 llamadas de Airtable: no correrlas en bucle (el tope de 3 borradores por mesa por hora y el freno de 10 pedidos/min las harían fallar).
+- `npm run test:bot` → pruebas del bot de mesas sin Telegram (canal `prueba`, por `POST /webhook/wings/prueba-bot`, que solo acepta llamadas desde este PC). Crean 7 borradores reales en la mesa 12 (3 quedan "nuevo", 1 "entregado" y 3 cancelados, todos con canal prueba) y 2 Llamados atendidos; gastan ~75 llamadas de Airtable y tardan ~2 min. No correrlas en bucle.
 - `npm run test:publicada` → después de cada publicación: revisa que lo publicado sea igual a `menu/` y que desde ese dominio se llegue a n8n (CORS + ngrok). No crea borradores.
 - Una sola prueba: `node --test --test-name-pattern="precios" pruebas/integracion/pedido.test.mjs`.
 - No hay compilación: la página es HTML + JS (módulos ES) sin frameworks.
@@ -56,15 +73,69 @@ Un agente por flujo, cada uno con su propio contexto.
 ## Estructura
 - `menu/`: la página. `logica.js` = lógica pura con pruebas (carrito, límites, links, URL de n8n); `app.js` = pantalla (todo el texto de Airtable se pinta como texto, nunca como HTML); `config.js` = restaurante, URL pública de n8n, canal y bot. `config.js` es público: nunca claves.
 - `n8n/`: copia en JSON de los flujos publicados (ver `n8n/README.md`). La versión que manda es la de n8n; re-exportar si se cambia.
+- `qr/`: QR de la mesa 5 (`t.me/mesasdemowingsbot?start=mesa5`) en PNG y SVG, y la tarjeta para
+  imprimir `mesa-5-imprimir.html` (abrir en Chrome → Imprimir). Para otra mesa:
+  `npx --yes qrcode@1.5.4 -e M -w 1200 -m 2 -o qr/mesa-N.png "https://t.me/mesasdemowingsbot?start=mesaN"`
+  (y `-t svg -o qr/mesa-N.svg` para la versión de imprimir).
 - `pruebas/`; `datos/fotos-demo.md` (créditos de las fotos de stock).
 
 ## Dónde vive cada cosa
 - **n8n principal** (Docker en el PC de Mai, puerto 5678, `C:\Desarrollo\n8n-local`), carpeta "Demo Wings". Público por ngrok en `https://polka-deflected-playset.ngrok-free.dev` (el mismo túnel de todos los flujos de Mai: la demo publicada solo funciona con el PC prendido y Docker abierto).
   - `Wings · Menú (GET)` `8j1axo31YsdbxkWD` → `GET /webhook/wings/menu`
   - `Wings · Pedido borrador (POST)` `P9eqpFLX495gjFP4` → `POST /webhook/wings/pedido`
-  - `Wings · Setup 1/2/3`: de un solo uso, apagados.
-- **Airtable** (cuenta Empresa IA): base `app9xEZlxsrLvMmT5`; credencial en n8n "Airtable Demo Wings" (`SSeV7gQV2Mfd0nPR`). Tablas: Platos `tblrIaUZGkiZLqv9X`, Pedidos `tblFk9PsUDCs7B8YG`, Líneas de pedido `tblSFASQIFJI178sb`.
+  - `Wings · Telegram` `AS0H6ZaZmRwXlkp6`: el único flujo que habla con el bot (Telegram Trigger).
+    Chat privado → `Wings · Mesas`; grupo → solo `/recepcion`. Entrada "Enviar (otros flujos)":
+    `{ chat, respuestas }`. Un nodo de envío para 0, 1, 2 y 3 botones, en un bucle para respetar el orden.
+    Envía como HTML con `&`, `<` y `>` escapados. Si el agente responde `cerrar: true` a un botón,
+    edita ese mensaje con el mismo texto y sin botones. En un toque de botón no manda "escribiendo…"
+    (el botón ya muestra su cargando): cada llamada a Telegram cuesta ~0,5 s, y mucho más con la red lenta.
+  - `Wings · Mesas (agente)` `4Zjq7zHqiocJbQSq`: subflujo sin nada de Telegram.
+    Entra `{ canal, chat, nombre, tipo: inicio|texto|boton|otro|recordar|estado, texto, dato }`;
+    sale `{ respuestas: [{ texto, botones: [{ texto, dato }] }], avisos, cerrar }`. Texto plano
+    y máximo 3 botones de acción: el link del menú va dentro del texto (igual que en WhatsApp).
+    "Planear" decide (sin llamar a nada) → `Wings · Pedido (borrador)` o `Wings · Llamado` si toca
+    Airtable → "Redactar" escribe todos los textos y la sesión. Datos de los botones: `confirmar|nota|sinnota|cancelar|cancelarsi|volver:<CODIGO>`
+    (si el código no es el pendiente, es un botón viejo) y `menu|mesero|cuenta|mas`.
+    `avisos` = lo que recepción debe saber (`{ tipo: pedido|cuenta|mesero, id, … }`): hoy nadie los
+    manda (no hay grupo) y el panel leerá su propia copia. `tipo: estado` lo usa Cambiar estado para
+    redactar el aviso al cliente sin tocar la sesión ni los recordatorios. La cuenta y el mesero:
+    máximo uno igual cada 3 min por chat (la hora queda en `limites.llamados`).
+    Antes de confirmar o cancelar en Airtable marca `esperando = confirmando:<hora>` (o `cancelando:`):
+    lo que llegue de ese chat en los siguientes 90 s recibe "⏳ Estoy confirmando tu pedido, un
+    momento…" y no toca la sesión (salió en la prueba de Mai del 7-nov: con la red lenta, confirmar
+    tardó 34 s y los mensajes de mientras tanto daban respuestas confusas).
+  - `Wings · Pedido (borrador)` `qrZwYkGG2vSLoEf0`: con Llamado y Cambiar estado, lo único que toca Airtable en el bot.
+    `accion` buscar | nota | confirmar | cancelar → `{ resultado, registro }`. Confirmar y cancelar
+    usan candado (`wings_candados`, clave `pedido:<id>`, vale 60 s) y revisan que siga en borrador.
+    Confirmar: PATCH a "nuevo" (Canal, Chat, Cliente, Confirmado) y crea las Líneas de pedido.
+  - `Wings · Llamado (cuenta y mesero)` `wwkWfJLz8nru03XX`: crea el llamado en la tabla Llamados
+    (pendiente). La cuenta además busca los pedidos confirmados del chat de las últimas 4 horas (ni
+    borradores ni cancelados) y devuelve la lista y el total. 1 llamada (mesero) o 2 (cuenta).
+  - `Wings · Cambiar estado` `c4YvF8xjDgQX3BpH`: lo usará el panel (pieza C); hoy lo llama el
+    webhook de pruebas. `{ tipo: pedido|llamado, id, accion }`: pedido `preparar|enviar|entregar|cancelar`
+    (en orden nuevo → en preparación → en camino → entregado; cancelar solo desde nuevo, y el
+    "¿Seguro?" lo pregunta el panel), llamado `atender`. Pedido: lo lee (1 llamada), candado
+    `estado:<id>:<estado actual>`, lo cambia (1 llamada) y avisa al cliente por su canal (canal prueba:
+    no manda nada). Sale `{ resultado: ok|sin_cambio|no_valido|ocupado|error, estado, aviso, enviado, … }`.
+  - `Wings · Recordar confirmación` `9KJZHznSHmhgHKIh`: lo lanza Mesas sin esperarlo; espera 5 min
+    y 10 min más y le pregunta a Mesas (tipo `recordar`) si toca recordar. En canal prueba: 5 y 10 s.
+  - `Wings · Pruebas del bot` `ysGga2kxYwkcW6y6` → `POST /webhook/wings/prueba-bot` (solo localhost,
+    chat `prueba-...`; por ngrok da 403). `{ tipo: 'ver_sesion', chat }` devuelve la sesión.
+    `{ tipo: 'estado', chat, objeto: pedido|llamado, id, accion }` llama a Cambiar estado: hace de
+    recepción mientras no exista el panel, también con pedidos de Telegram (así se prueban los avisos).
+  - `Wings · Setup 1/2/3/4`: de un solo uso, apagados.
+  - Data Tables (no gastan Airtable): `wings_chats` `IcVv3u2OGtPtCstP` (sesión por chat: canal,
+    chat_id, nombre, mesa, pedido_id, codigo, esperando, ultimo_mensaje, recordatorios, limites =
+    JSON con los contadores y una copia del resumen del pedido pendiente) y `wings_candados`
+    `v8yZTVutJzUwtqBD` (columna clave). Con el MCP actual no se pueden agregar columnas a una
+    Data Table ya creada: lo nuevo va dentro de `limites`.
+- **Airtable** (cuenta Empresa IA): base `app9xEZlxsrLvMmT5`; credencial en n8n "Airtable Demo Wings" (`SSeV7gQV2Mfd0nPR`). Tablas: Platos `tblrIaUZGkiZLqv9X`, Pedidos `tblFk9PsUDCs7B8YG`, Líneas de pedido `tblSFASQIFJI178sb`,
+  Llamados `tbl5D04COU593pEt7` (cuenta / mesero). Pedidos tiene además Canal, Chat, Cliente, Nota,
+  Confirmado y Actualizado (pieza B).
 - **Telegram** (demo): bot `@mesasdemowingsbot`; credencial en n8n "Telegram mesasdemowings" (`deD3eCWZQsAeJ0p5`).
+  Grupo "Recepción · Demo Wings": id `-5288395236`. **No se usa**: el 7-nov Mai decidió que
+  recepción sea el panel en vivo (pieza C).
+  Chat de Mai con el bot: `8017837007`.
 - **Netlify** (cuenta Empresa IA): proyecto `demo-wings` → https://demo-wings.netlify.app/. No está conectado a git: Mai publica arrastrando la carpeta `menu` en la pestaña Deploys del proyecto. Plan gratis de 300 créditos y cada publicación gasta 15 → publicar solo al cerrar piezas, y luego correr `npm run test:publicada`.
 
 ## Contrato página ↔ n8n
@@ -75,7 +146,9 @@ Un agente por flujo, cada uno con su propio contexto.
 - Botón de la página: `t.me/mesasdemowingsbot?start=<CODIGO>_m<MESA>` (en WhatsApp será `wa.me/<num>?text=Pedido <CODIGO> - Mesa <MESA>`).
 
 ## Trampas ya comprobadas
-- Airtable gratis: 1.000 llamadas/mes por workspace (al pasarse **bloquea**) y 5 req/s por base. Hoy: menú = máximo 1 llamada cada 2 min; pedido = 3. Producción necesita otro plan u otra base.
+- Airtable gratis: 1.000 llamadas/mes por workspace (al pasarse **bloquea**) y 5 req/s por base.
+  El 7-nov-2026 el workspace mostraba 130 / 100.000 (parece una prueba del plan Team): cuando
+  termine vuelve a 1.000, así que se sigue gastando poco. Hoy: menú = máximo 1 llamada cada 2 min; pedido = 3. Producción necesita otro plan u otra base.
 - Airtable: las casillas desmarcadas no vienen en la respuesta; máximo 10 registros por create; los links de las fotos vencen a las ~2 h (la página recarga el menú si una foto falla o si estuvo abierta más de 90 min); escribir con `typecast: false`.
 - n8n, nodo HTTP Request: dos parámetros de query con el mismo nombre → solo manda el último (no repetir `fields[]`).
 - n8n: las respuestas de webhook traen `Content-Security-Policy: sandbox` → no servir la página HTML desde n8n.
@@ -83,6 +156,22 @@ Un agente por flujo, cada uno con su propio contexto.
 - n8n 2.x tiene borrador y versión publicada: después de cambiar un flujo por API, confirmarlo con `n8n_get_workflow` mode "active". Si se activa un flujo y se llama en el mismo instante, da 404.
 - Desde el mismo PC, `192.168.0.112:5678` no responde; desde el celular en la WiFi, sí.
 - ngrok gratis: el `fetch` necesita el encabezado `ngrok-skip-browser-warning` (la página lo agrega sola).
+- n8n, nodo Telegram: los botones inline son una lista fija (no se pueden pasar como expresión
+  completa: n8n la descarta). Solo los textos y datos de cada botón aceptan expresiones.
+- n8n, nodo Split Out con "incluir otros campos": cada elemento queda **dentro** del campo
+  (`$json.respuestas.texto`, no `$json.texto`). En Wings · Telegram se renombra a `respuesta`.
+- n8n, nodo Telegram "Send Message": si no se le pone `parse_mode`, manda el texto como
+  **Markdown** (y no se puede dejar vacío). Un `*` o `_` en una nota haría que Telegram rechace el
+  mensaje. Por eso se envía como HTML escapando `&`, `<` y `>`.
+- Sesión del bot: dos mensajes del mismo chat casi al mismo tiempo pueden pisarse la sesión (la
+  Data Table no tiene transacciones). El doble toque en Confirmar está cubierto por el candado;
+  lo demás se acepta en la demo.
+- Los envíos a Telegram tienen "continuar si falla": la ejecución sale verde aunque Telegram
+  rechace el mensaje. Para revisar, buscar `"error"` en los datos de la ejecución.
+- n8n, `$('Nodo').first()` sin número lee la salida de ese nodo que "conecta" con el nodo actual.
+  Si al nodo actual también se llega por la salida de error de ese nodo (ej. un "Return" común al
+  que llega "Error"), lee la salida de error (vacía) y la expresión queda en null sin avisar. Usar
+  `.first(0)` (pasó en Wings · Cambiar estado).
 - Netlify gratis mete en el HTML un comentario y un sello fijo "Powered by Netlify" abajo a la derecha (`iframe#nl-badge-frame`) que no se puede quitar sin plan pago. En el celular tapaba el total de la barra del carrito: `estilos.css` sube la barra, los mensajes y el pie cuando el sello aparece (`body:has(> #nl-badge-frame)`). Cada publicación dispara una captura de Netlify (HeadlessChrome) que pide el menú a n8n.
 
 ## Reglas de diseño (no negociables)
@@ -106,4 +195,6 @@ Un agente por flujo, cada uno con su propio contexto.
 - Costo mensual en producción: servidor para n8n y plan de Airtable (el gratis no alcanza), o cambiar de base; hosting de la página sin el sello de Netlify.
 - Propuesta, precio y mensualidad para el cliente.
 - Recetas con cantidades (solo fase de inventario).
-- Para producción: proveedor/conexión de WhatsApp; contadores contra abusos que resistan concurrencia; limpieza de borradores viejos (pieza B); no exponer en la página el dominio ngrok que comparten los otros flujos de Mai.
+- Para producción: proveedor/conexión de WhatsApp; contadores contra abusos que resistan concurrencia; limpieza semanal (borradores de más de 1 día →
+  "cancelado", sesiones y candados de más de 30 días; quitada de la demo el 8-nov); dudas en texto
+  libre con IA (diseño en el plan de la pieza B, quitada de la demo el 8-nov); QR de todas las mesas; no exponer en la página el dominio ngrok que comparten los otros flujos de Mai.
