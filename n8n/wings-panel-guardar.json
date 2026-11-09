@@ -1,0 +1,387 @@
+{
+  "name": "Wings · Panel (guardar)",
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "id": "c3a1e5f7-0000-4b2d-8e6f-1a3c5e7f9b00",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -380
+      ],
+      "parameters": {
+        "width": 760,
+        "height": 300,
+        "content": "## Copia del panel de recepción (pieza C)\nGuarda en la Data Table **wings_panel** una copia del pedido o llamado, para que el panel lea de aquí y no gaste Airtable.\n\nEntra `{ tipo: pedido|llamado, registro: <registro de Airtable { id, fields }>, estado_anterior }` → crea o actualiza la fila de ese `registro` (id de Airtable).\n\nLo llaman **sin esperarlo** (el nodo deja pasar sus datos tal cual): Pedido (borrador) al confirmar, Llamado al crear, Cambiar estado en cada cambio y Setup 5 (copia inicial). Si esto falla, al cliente no le pasa nada.\n\nSale `{ ok }` (solo sirve para revisar ejecuciones)."
+      }
+    },
+    {
+      "id": "c3a1e5f7-0001-4b2d-8e6f-1a3c5e7f9b01",
+      "name": "Al ser llamado",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "tipo",
+              "type": "string"
+            },
+            {
+              "name": "registro",
+              "type": "object"
+            },
+            {
+              "name": "estado_anterior",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c3a1e5f7-0002-4b2d-8e6f-1a3c5e7f9b02",
+      "name": "¿Entrada válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3a1e5f7-1002-4b2d-8e6f-1a3c5e7f9b02",
+              "leftValue": "={{ ['pedido', 'llamado'].includes($json.tipo) && /^rec[A-Za-z0-9]{14}$/.test($json.registro?.id ?? '') && !!$json.registro?.fields }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3a1e5f7-0003-4b2d-8e6f-1a3c5e7f9b03",
+      "name": "Guardar en la copia",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "onError": "continueErrorOutput",
+      "position": [
+        440,
+        -100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "UYLwIZV5MkimuJSG",
+          "cachedResultName": "wings_panel"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "registro",
+              "condition": "eq",
+              "keyValue": "={{ $json.registro.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "={{ $json.tipo }}",
+            "registro": "={{ $json.registro.id }}",
+            "codigo": "={{ String($json.registro.fields['Código'] ?? '') }}",
+            "mesa": "={{ Number($json.registro.fields.Mesa) || 0 }}",
+            "canal": "={{ String($json.registro.fields.Canal ?? '') }}",
+            "cliente": "={{ String($json.registro.fields.Cliente ?? '').slice(0, 60) }}",
+            "estado": "={{ String($json.registro.fields.Estado ?? '') }}",
+            "estado_anterior": "={{ String($json.estado_anterior ?? '') }}",
+            "detalle": "={{ JSON.stringify($json.tipo === 'pedido' ? { lineas: JSON.parse($json.registro.fields['Líneas JSON'] || '[]'), nota: String($json.registro.fields.Nota ?? ''), total: Number($json.registro.fields.Total) || 0 } : { tipo: String($json.registro.fields.Tipo ?? ''), texto: String($json.registro.fields.Detalle ?? '') }) }}",
+            "llego": "={{ ($json.tipo === 'pedido' ? $json.registro.fields.Confirmado : $json.registro.fields.Creado) || $now.toISO() }}",
+            "cambio": "={{ ($json.tipo === 'pedido' ? $json.registro.fields.Actualizado : ($json.registro.fields.Atendido || $json.registro.fields.Creado)) || $now.toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "registro",
+              "displayName": "registro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "codigo",
+              "displayName": "codigo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "mesa",
+              "displayName": "mesa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "cliente",
+              "displayName": "cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "estado",
+              "displayName": "estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "estado_anterior",
+              "displayName": "estado_anterior",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "detalle",
+              "displayName": "detalle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "llego",
+              "displayName": "llego",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "cambio",
+              "displayName": "cambio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3a1e5f7-0004-4b2d-8e6f-1a3c5e7f9b04",
+      "name": "Guardado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        -180
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3a1e5f7-1004-4b2d-8e6f-1a3c5e7f9b04",
+              "name": "ok",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "c3a1e5f7-2004-4b2d-8e6f-1a3c5e7f9b04",
+              "name": "registro",
+              "value": "={{ $('Al ser llamado').first().json.registro.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3a1e5f7-0005-4b2d-8e6f-1a3c5e7f9b05",
+      "name": "Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3a1e5f7-1005-4b2d-8e6f-1a3c5e7f9b05",
+              "name": "ok",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "c3a1e5f7-2005-4b2d-8e6f-1a3c5e7f9b05",
+              "name": "motivo",
+              "value": "={{ String($json.error?.message ?? $json.error ?? 'error').slice(0, 200) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3a1e5f7-0006-4b2d-8e6f-1a3c5e7f9b06",
+      "name": "No válido",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        140
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3a1e5f7-1006-4b2d-8e6f-1a3c5e7f9b06",
+              "name": "ok",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "c3a1e5f7-2006-4b2d-8e6f-1a3c5e7f9b06",
+              "name": "motivo",
+              "value": "entrada",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Al ser llamado": {
+      "main": [
+        [
+          {
+            "node": "¿Entrada válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Entrada válida?": {
+      "main": [
+        [
+          {
+            "node": "Guardar en la copia",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar en la copia": {
+      "main": [
+        [
+          {
+            "node": "Guardado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

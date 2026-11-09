@@ -11,17 +11,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   estados con aviso al cliente, la cuenta y el mesero (pedido XUUH). `npm run test:bot` pasa.
   La página web no cambió: no hubo que volver a publicar en Netlify.
   Decisiones de Mai para que la demo sea sencilla ("cuando toque el proyecto real, le metemos todo"):
-  - **Sin grupo de Telegram** (7-nov): recepción será el panel en vivo (pieza C). Mientras tanto, los
-    estados se cambian desde el webhook de pruebas (solo este PC).
+  - **Sin grupo de Telegram** (7-nov): recepción es el panel en vivo (pieza C).
   - **Sin dudas con IA** (8-nov): al texto libre el bot responde fijo que en el menú están los
     ingredientes y alérgenos, y que para otra duda está el mesero.
   - **Un solo QR, el de la mesa 5** (8-nov), en `qr/`.
   - **Sin limpieza semanal** (8-nov): los borradores viejos se quedan en "borrador" y las sesiones y
     candados se quedan en las Data Tables.
-- **Siguiente: pieza C (panel de recepción en vivo)**, con su propio plan y las decisiones de Mai.
-  Ya decidido: lee una copia que n8n mantiene al día (no Airtable a cada rato), filtra el canal
-  `prueba`, usa Wings · Cambiar estado y, al cancelar, pregunta "¿Seguro?" en un diálogo. Por
-  decidir: si se puede cancelar un pedido que ya está "en preparación" (hoy solo desde "nuevo").
+- **Pieza C (panel de recepción en vivo): terminada** el 9-nov-2026. Plan en
+  `C:\Users\MAICOL\.claude\plans\idempotent-waddling-popcorn.md`. Decisiones de Mai (8-nov): solo
+  en este PC (`npm run panel` → http://localhost:3001), columnas por estado con los llamados arriba,
+  cancelar solo desde "nuevo" con "¿Seguro?", sonido + recordatorio a los 3 min sin tocar,
+  entregados/cancelados en una lista plegada (4 h) y Deshacer 10 s (n8n acepta 30 s).
+  Colores (pedido de Mai en la demo del 8-nov): toda la tarjeta o caja va en el color de su estado
+  (nuevo rojo, en preparación amarillo, va para la mesa azul, entregado verde, cancelado gris; la
+  cuenta morado, el mesero rosado) y cada botón en el color del paso al que lleva (Atendido verde).
+  El tiempo de espera va en la etiqueta ⏱ (blanca; borde amarillo desde 10 min; roja desde 20).
+  Probada con Mai desde el celular:
+  - el pedido HKC9 llegó con sonido y avanzó hasta entregado, con sus avisos en Telegram;
+  - la cuenta y el mesero se atendieron desde el panel.
+  De esa demo salieron los colores y el arreglo de la cuenta. La cuenta nueva solo la cubre la prueba
+  automática (`test:panel`): falta verla desde el celular.
+  No se publica nada: el panel solo corre en este PC.
 
 ## Qué es
 Sistema de pedidos por QR + WhatsApp para un restaurante de 3 pisos, cliente de Dominari
@@ -54,7 +64,7 @@ El QR de mesa entra directo al agente de mesas.
 ## Piezas (se construyen en este orden, una a la vez)
 - **A. Menú web**: página móvil con fotos, categorías, carrito y notas por plato. El menú se lee de la base de datos, con marca "agotado".
 - **B. Agente de mesas** (WhatsApp + n8n): recibe el código, confirma, avisa estados ("en preparación", "va para tu mesa"), atiende "la cuenta" y "llamar al mesero".
-- **C. Dashboard de recepción**: pantalla web frente a la cocina con pedidos por mesa, domicilios y reservas; colores por tiempo de espera, sonido de aviso y recordatorio si un pedido lleva tiempo sin atender.
+- **C. Dashboard de recepción**: pantalla web frente a la cocina con pedidos por mesa, domicilios y reservas; colores por estado y por tiempo de espera, sonido de aviso y recordatorio si un pedido lleva tiempo sin atender.
 - **D. Agente de domicilios**: contexto propio; mismo menú sin mesa, confirma dirección, manda el pedido al dashboard.
 - **E. Agente de reservas**: contexto propio; pide fecha, hora, personas y nombre, confirma el resumen antes de guardar y pide el pago/anticipo por Nequi.
 - **F. Inventario** (de último): sección del dashboard con qué hay, qué falta y qué comprar. Versión completa: tabla de recetas (ingredientes y cantidades por plato) y descuento automático por cada venta.
@@ -66,12 +76,15 @@ Un agente por flujo, cada uno con su propio contexto.
 - `npm test` → pruebas de la lógica de la página (`pruebas/*.test.mjs`, sin red).
 - `npm run test:pedido` → pruebas contra n8n real (`pruebas/integracion/`). Crean borradores reales en las mesas 9 a 11 y gastan ~20 llamadas de Airtable: no correrlas en bucle (el tope de 3 borradores por mesa por hora y el freno de 10 pedidos/min las harían fallar).
 - `npm run test:bot` → pruebas del bot de mesas sin Telegram (canal `prueba`, por `POST /webhook/wings/prueba-bot`, que solo acepta llamadas desde este PC). Crean 7 borradores reales en la mesa 12 (3 quedan "nuevo", 1 "entregado" y 3 cancelados, todos con canal prueba) y 2 Llamados atendidos; gastan ~75 llamadas de Airtable y tardan ~2 min. No correrlas en bucle.
+- `npm run panel` → sirve `panel/` en http://localhost:3001 (panel de recepción; solo funciona en este PC). `?pruebas=1` muestra también los pedidos del canal prueba.
+- `npm run test:panel` → pruebas de la API del panel y de la cuenta (`pruebas/integracion/panel.test.mjs`). Crean 4 pedidos reales en la mesa 12 (1 entregado, 3 cancelados, canal prueba) y 3 llamados atendidos; gastan ~75 llamadas de Airtable y tardan ~1,5 min (esperan 31 s para ver que Deshacer vence y ~15 s para repetir la cuenta). No correrlas en bucle.
 - `npm run test:publicada` → después de cada publicación: revisa que lo publicado sea igual a `menu/` y que desde ese dominio se llegue a n8n (CORS + ngrok). No crea borradores.
 - Una sola prueba: `node --test --test-name-pattern="precios" pruebas/integracion/pedido.test.mjs`.
 - No hay compilación: la página es HTML + JS (módulos ES) sin frameworks.
 
 ## Estructura
 - `menu/`: la página. `logica.js` = lógica pura con pruebas (carrito, límites, links, URL de n8n); `app.js` = pantalla (todo el texto de Airtable se pinta como texto, nunca como HTML); `config.js` = restaurante, URL pública de n8n, canal y bot. `config.js` es público: nunca claves.
+- `panel/`: el panel de recepción, igual que `menu/`: `logica.js` = lógica pura con pruebas (columnas, colores por estado y por tiempo, botones, recordatorios, sonidos, Deshacer; los colores en sí están en `estilos.css`, y una prueba revisa que cada clase exista); `app.js` = pantalla (pregunta a n8n cada 5 s y solo repinta si algo cambió, para no perder clics); `config.js` = URL de n8n en este PC, sin claves.
 - `n8n/`: copia en JSON de los flujos publicados (ver `n8n/README.md`). La versión que manda es la de n8n; re-exportar si se cambia.
 - `qr/`: QR de la mesa 5 (`t.me/mesasdemowingsbot?start=mesa5`) en PNG y SVG, y la tarjeta para
   imprimir `mesa-5-imprimir.html` (abrir en Chrome → Imprimir). Para otra mesa:
@@ -97,9 +110,10 @@ Un agente por flujo, cada uno con su propio contexto.
     Airtable → "Redactar" escribe todos los textos y la sesión. Datos de los botones: `confirmar|nota|sinnota|cancelar|cancelarsi|volver:<CODIGO>`
     (si el código no es el pendiente, es un botón viejo) y `menu|mesero|cuenta|mas`.
     `avisos` = lo que recepción debe saber (`{ tipo: pedido|cuenta|mesero, id, … }`): hoy nadie los
-    manda (no hay grupo) y el panel leerá su propia copia. `tipo: estado` lo usa Cambiar estado para
+    manda (no hay grupo): el panel lee su propia copia (`wings_panel`). `tipo: estado` lo usa Cambiar estado para
     redactar el aviso al cliente sin tocar la sesión ni los recordatorios. La cuenta y el mesero:
-    máximo uno igual cada 3 min por chat (la hora queda en `limites.llamados`).
+    máximo uno igual cada 3 min por chat (la hora queda en `limites.llamados`; en el canal prueba son
+    15 s, para que `test:panel` pueda pedir la cuenta dos veces).
     Antes de confirmar o cancelar en Airtable marca `esperando = confirmando:<hora>` (o `cancelando:`):
     lo que llegue de ese chat en los siguientes 90 s recibe "⏳ Estoy confirmando tu pedido, un
     momento…" y no toca la sesión (salió en la prueba de Mai del 7-nov: con la red lenta, confirmar
@@ -107,28 +121,49 @@ Un agente por flujo, cada uno con su propio contexto.
   - `Wings · Pedido (borrador)` `qrZwYkGG2vSLoEf0`: con Llamado y Cambiar estado, lo único que toca Airtable en el bot.
     `accion` buscar | nota | confirmar | cancelar → `{ resultado, registro }`. Confirmar y cancelar
     usan candado (`wings_candados`, clave `pedido:<id>`, vale 60 s) y revisan que siga en borrador.
-    Confirmar: PATCH a "nuevo" (Canal, Chat, Cliente, Confirmado) y crea las Líneas de pedido.
+    Confirmar: PATCH a "nuevo" (Canal, Chat, Cliente, Confirmado), lo copia al panel y crea las Líneas de pedido.
   - `Wings · Llamado (cuenta y mesero)` `wwkWfJLz8nru03XX`: crea el llamado en la tabla Llamados
-    (pendiente). La cuenta además busca los pedidos confirmados del chat de las últimas 4 horas (ni
-    borradores ni cancelados) y devuelve la lista y el total. 1 llamada (mesero) o 2 (cuenta).
-  - `Wings · Cambiar estado` `c4YvF8xjDgQX3BpH`: lo usará el panel (pieza C); hoy lo llama el
-    webhook de pruebas. `{ tipo: pedido|llamado, id, accion }`: pedido `preparar|enviar|entregar|cancelar`
+    (pendiente) y lo copia al panel. La cuenta además busca la última cuenta de ese chat que recepción
+    ya marcó atendida y suma solo los pedidos confirmados **después** de esa cuenta (lo de antes ya se
+    cobró), máximo 4 horas atrás (ni borradores ni cancelados); devuelve la lista y el total. Antes solo
+    miraba las 4 horas y en la demo de Mai (8-nov) sumó un pedido de 2 horas antes ya cobrado.
+    1 llamada (mesero) o 3 (cuenta).
+  - `Wings · Cambiar estado` `c4YvF8xjDgQX3BpH`: lo llaman el panel (Panel (API)) y el webhook de
+    pruebas. `{ tipo: pedido|llamado, id, accion }`: pedido `preparar|enviar|entregar|cancelar`
     (en orden nuevo → en preparación → en camino → entregado; cancelar solo desde nuevo, y el
-    "¿Seguro?" lo pregunta el panel), llamado `atender`. Pedido: lo lee (1 llamada), candado
-    `estado:<id>:<estado actual>`, lo cambia (1 llamada) y avisa al cliente por su canal (canal prueba:
-    no manda nada). Sale `{ resultado: ok|sin_cambio|no_valido|ocupado|error, estado, aviso, enviado, … }`.
+    "¿Seguro?" lo pregunta el panel) y `deshacer_preparar|deshacer_enviar|deshacer_entregar` (un paso
+    atrás, solo si el último cambio fue hace ≤ 30 s según "Actualizado", sin aviso al cliente);
+    llamado `atender` y `reabrir` (atendido → pendiente, ≤ 30 s). Pedido: lo lee (1 llamada), candado
+    `estado:<id>:<estado actual>:<Actualizado>`, lo cambia (1 llamada), lo copia al panel y avisa al
+    cliente por su canal (canal prueba: no manda nada). Sale
+    `{ resultado: ok|sin_cambio|no_valido|ocupado|error, estado, estado_anterior, aviso, enviado, motivo, … }`.
+  - `Wings · Panel (guardar)` `uJgH6IbjMWiCrj8G`: copia en `wings_panel` un registro de Airtable
+    `{ tipo: pedido|llamado, registro: { id, fields }, estado_anterior }` (crea o actualiza por id).
+    Lo llaman **sin esperarlo** Pedido (borrador), Llamado, Cambiar estado y Setup 5: si falla, al
+    cliente no le pasa nada.
+  - `Wings · Panel (API)` `oL8dUgHuSaBWl4Cm`: solo desde este PC (host localhost, sin
+    `x-forwarded-for`, origen vacío o `http://localhost:3001`; la acción además exige JSON) → si no, 403.
+    `GET /webhook/wings/panel` → `{ ok, ahora, pedidos[], llamados[], cerrados[] }` desde la copia
+    (últimas 12 h, sin canal prueba salvo `?pruebas=1`; cerrados = entregados y cancelados de 4 h); no
+    toca Airtable. `POST /webhook/wings/panel/accion` ← `{ tipo, id, accion }` → Cambiar estado + `ok`.
+    No guarda las ejecuciones exitosas (el panel pregunta cada 5 s).
+  - `Wings · Setup 5 · Copia del panel` `hcOC9kCTBT6ObmVm`: de un solo uso (apagado). Recarga la copia
+    desde Airtable (pedidos confirmados y llamados de 12 h, 2 llamadas). Para volver a correrlo:
+    prenderlo, `POST http://localhost:5678/webhook/wings-setup-5-q8m3t` desde este PC y apagarlo.
   - `Wings · Recordar confirmación` `9KJZHznSHmhgHKIh`: lo lanza Mesas sin esperarlo; espera 5 min
     y 10 min más y le pregunta a Mesas (tipo `recordar`) si toca recordar. En canal prueba: 5 y 10 s.
   - `Wings · Pruebas del bot` `ysGga2kxYwkcW6y6` → `POST /webhook/wings/prueba-bot` (solo localhost,
     chat `prueba-...`; por ngrok da 403). `{ tipo: 'ver_sesion', chat }` devuelve la sesión.
     `{ tipo: 'estado', chat, objeto: pedido|llamado, id, accion }` llama a Cambiar estado: hace de
-    recepción mientras no exista el panel, también con pedidos de Telegram (así se prueban los avisos).
+    recepción en las pruebas automáticas, también con pedidos de Telegram (así se prueban los avisos).
   - `Wings · Setup 1/2/3/4`: de un solo uso, apagados.
   - Data Tables (no gastan Airtable): `wings_chats` `IcVv3u2OGtPtCstP` (sesión por chat: canal,
     chat_id, nombre, mesa, pedido_id, codigo, esperando, ultimo_mensaje, recordatorios, limites =
-    JSON con los contadores y una copia del resumen del pedido pendiente) y `wings_candados`
-    `v8yZTVutJzUwtqBD` (columna clave). Con el MCP actual no se pueden agregar columnas a una
-    Data Table ya creada: lo nuevo va dentro de `limites`.
+    JSON con los contadores y una copia del resumen del pedido pendiente), `wings_candados`
+    `v8yZTVutJzUwtqBD` (columna clave) y `wings_panel` `UYLwIZV5MkimuJSG` (copia para el panel: tipo,
+    registro = id de Airtable, codigo, mesa, canal, cliente, estado, estado_anterior, detalle = JSON
+    con líneas/nota/total o tipo/texto del llamado, llego, cambio). Con el MCP actual no se pueden
+    agregar columnas a una Data Table ya creada: lo nuevo va dentro de `limites`.
 - **Airtable** (cuenta Empresa IA): base `app9xEZlxsrLvMmT5`; credencial en n8n "Airtable Demo Wings" (`SSeV7gQV2Mfd0nPR`). Tablas: Platos `tblrIaUZGkiZLqv9X`, Pedidos `tblFk9PsUDCs7B8YG`, Líneas de pedido `tblSFASQIFJI178sb`,
   Llamados `tbl5D04COU593pEt7` (cuenta / mesero). Pedidos tiene además Canal, Chat, Cliente, Nota,
   Confirmado y Actualizado (pieza B).
@@ -172,6 +207,12 @@ Un agente por flujo, cada uno con su propio contexto.
   Si al nodo actual también se llega por la salida de error de ese nodo (ej. un "Return" común al
   que llega "Error"), lee la salida de error (vacía) y la expresión queda en null sin avisar. Usar
   `.first(0)` (pasó en Wings · Cambiar estado).
+- n8n, nodo Execute Workflow con "esperar al subflujo" apagado: deja pasar sus propios datos de
+  entrada tal cual (lo dice el código del nodo). Sirve para meter una tarea de lado (la copia del
+  panel) en medio de un flujo sin cambiar lo que reciben los nodos siguientes.
+- Candados con clave por estado: si un estado puede repetirse antes de que venza el candado (60 s),
+  la clave debe llevar algo que cambie en cada paso. Con Deshacer, `estado:<id>:nuevo` se repetía y
+  el siguiente botón daba "ocupado"; ahora la clave lleva la hora de "Actualizado".
 - Netlify gratis mete en el HTML un comentario y un sello fijo "Powered by Netlify" abajo a la derecha (`iframe#nl-badge-frame`) que no se puede quitar sin plan pago. En el celular tapaba el total de la barra del carrito: `estilos.css` sube la barra, los mensajes y el pie cuando el sello aparece (`body:has(> #nl-badge-frame)`). Cada publicación dispara una captura de Netlify (HeadlessChrome) que pide el menú a n8n.
 
 ## Reglas de diseño (no negociables)

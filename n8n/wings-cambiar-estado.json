@@ -13,11 +13,11 @@
       "typeVersion": 1,
       "position": [
         -60,
-        -620
+        -720
       ],
       "parameters": {
-        "content": "## Wings · Cambiar estado\nRecepción cambia el estado de un pedido o atiende un llamado. Sin nada de Telegram: hoy lo llama el webhook de pruebas (solo este PC) y después lo usará el panel (pieza C).\n\n**Entra**: `tipo` (pedido | llamado), `id` (registro de Airtable) y `accion`:\n- pedido: `preparar` (nuevo → en preparación), `enviar` (→ en camino), `entregar` (→ entregado) o `cancelar` (solo si está nuevo → cancelado). El \"¿Seguro?\" antes de cancelar lo pregunta quien llama (el panel).\n- llamado: `atender` (→ atendido, con la hora).\n\n**Sale 1 item**: `resultado` (ok | sin_cambio | no_valido | ocupado | error), `tipo`, `id`, `codigo`, `mesa`, `estado_anterior`, `estado`, `aviso` (lo que se le dijo al cliente), `enviado` y `motivo`.\n\nPedido: lo lee (1 llamada), revisa el orden de los estados, toma el candado `estado:<id>:<estado actual>` (dos toques a la vez: uno sale \"ocupado\"), lo cambia (1 llamada) y le pide a *Wings · Mesas* el aviso para el cliente (tipo `estado`). Si el canal es telegram lo manda por *Wings · Telegram*; en canal prueba no manda nada.\nLlamado: lo marca atendido sin leerlo antes (1 llamada).",
-        "height": 520,
+        "content": "## Wings · Cambiar estado\nRecepción cambia el estado de un pedido o de un llamado. Sin nada de Telegram: lo llaman el panel (*Wings · Panel (API)*, pieza C) y el webhook de pruebas (solo este PC).\n\n**Entra**: `tipo` (pedido | llamado), `id` (registro de Airtable) y `accion`:\n- pedido: `preparar` (nuevo → en preparación), `enviar` (→ en camino), `entregar` (→ entregado) o `cancelar` (solo si está nuevo → cancelado). El \"¿Seguro?\" antes de cancelar lo pregunta el panel.\n- pedido, Deshacer: `deshacer_preparar` | `deshacer_enviar` | `deshacer_entregar` (un paso atrás, solo si el último cambio fue hace 30 s o menos según \"Actualizado\"; sin aviso al cliente). Cancelar no se deshace.\n- llamado: `atender` (→ atendido, con la hora) y `reabrir` (atendido → pendiente, hasta 30 s después de atenderlo).\n\n**Sale 1 item**: `resultado` (ok | sin_cambio | no_valido | ocupado | error), `tipo`, `id`, `codigo`, `mesa`, `estado_anterior`, `estado`, `aviso` (lo que se le dijo al cliente), `enviado` y `motivo`.\n\nPedido: lo lee (1 llamada), revisa el orden de los estados, toma el candado `estado:<id>:<estado actual>:<Actualizado>` (dos toques a la vez: uno sale \"ocupado\"), lo cambia (1 llamada), lo copia al panel (*Wings · Panel (guardar)*, sin esperar) y le pide a *Wings · Mesas* el aviso para el cliente (tipo `estado`). Si el canal es telegram lo manda por *Wings · Telegram*; en canal prueba no manda nada.\nLlamado: `atender` lo marca sin leerlo antes (1 llamada); `reabrir` lo lee y lo vuelve pendiente (2 llamadas). Los dos lo copian al panel.",
+        "height": 600,
         "width": 760,
         "color": 4
       }
@@ -63,15 +63,15 @@
       "parameters": {
         "conditions": {
           "options": {
-            "caseSensitive": true,
+            "version": 2,
             "leftValue": "",
-            "typeValidation": "loose",
-            "version": 2
+            "caseSensitive": true,
+            "typeValidation": "loose"
           },
           "conditions": [
             {
               "id": "a6b8d0f2-0001-4c7e-9f1a-5c7e9a1b3d01",
-              "leftValue": "={{ /^rec[A-Za-z0-9]{14}$/.test(String($json.id)) && (($json.tipo === 'pedido' && ['preparar', 'enviar', 'entregar', 'cancelar'].includes($json.accion)) || ($json.tipo === 'llamado' && $json.accion === 'atender')) }}",
+              "leftValue": "={{ /^rec[A-Za-z0-9]{14}$/.test(String($json.id)) && (($json.tipo === 'pedido' && ['preparar', 'enviar', 'entregar', 'cancelar', 'deshacer_preparar', 'deshacer_enviar', 'deshacer_entregar'].includes($json.accion)) || ($json.tipo === 'llamado' && ['atender', 'reabrir'].includes($json.accion))) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -163,14 +163,20 @@
             {
               "id": "b7c9e1a3-0002-4d8f-8a2b-6d8f0b2c4e02",
               "name": "desde",
-              "value": "={{ ({ preparar: 'nuevo', enviar: 'en preparación', entregar: 'en camino', cancelar: 'nuevo' })[$('Al ser llamado').first().json.accion] ?? '' }}",
+              "value": "={{ ({ preparar: 'nuevo', enviar: 'en preparación', entregar: 'en camino', cancelar: 'nuevo', deshacer_preparar: 'en preparación', deshacer_enviar: 'en camino', deshacer_entregar: 'entregado' })[$('Al ser llamado').first().json.accion] ?? '' }}",
               "type": "string"
             },
             {
               "id": "b7c9e1a3-0003-4d8f-8a2b-6d8f0b2c4e03",
               "name": "destino",
-              "value": "={{ ({ preparar: 'en preparación', enviar: 'en camino', entregar: 'entregado', cancelar: 'cancelado' })[$('Al ser llamado').first().json.accion] ?? '' }}",
+              "value": "={{ ({ preparar: 'en preparación', enviar: 'en camino', entregar: 'entregado', cancelar: 'cancelado', deshacer_preparar: 'nuevo', deshacer_enviar: 'en preparación', deshacer_entregar: 'en camino' })[$('Al ser llamado').first().json.accion] ?? '' }}",
               "type": "string"
+            },
+            {
+              "id": "b7c9e1a3-0022-4d8f-8a2b-6d8f0b2c4e22",
+              "name": "a_tiempo",
+              "value": "={{ !String($('Al ser llamado').first().json.accion).startsWith('deshacer_') || (Date.now() - new Date($json.fields?.Actualizado ?? 0).getTime()) <= 30000 }}",
+              "type": "boolean"
             }
           ]
         },
@@ -205,6 +211,16 @@
                     "operator": {
                       "type": "string",
                       "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "a6b8d0f2-0023-4c7e-9f1a-5c7e9a1b3d23",
+                    "leftValue": "={{ $json.a_tiempo }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
                     }
                   }
                 ],
@@ -248,6 +264,8 @@
     {
       "id": "f5a7c9e1-0008-4b6d-8e0f-4b6d8f0a2c08",
       "name": "Tomar candado",
+      "notesInFlow": false,
+      "notes": "Clave = estado:<id>:<estado actual>:<Actualizado>. La hora del último cambio hace que la clave no se repita cuando Deshacer devuelve el pedido a un estado anterior antes de 60 s (pasó en las pruebas del panel, 8-nov).",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "onError": "continueErrorOutput",
@@ -267,7 +285,7 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "clave": "={{ 'estado:' + $('Al ser llamado').first().json.id + ':' + $json.actual }}"
+            "clave": "={{ 'estado:' + $('Al ser llamado').first().json.id + ':' + $json.actual + ':' + String($('Leer pedido').first(0)?.json?.fields?.Actualizado ?? '') }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -401,15 +419,15 @@
       "parameters": {
         "conditions": {
           "options": {
-            "caseSensitive": true,
+            "version": 2,
             "leftValue": "",
-            "typeValidation": "loose",
-            "version": 2
+            "caseSensitive": true,
+            "typeValidation": "loose"
           },
           "conditions": [
             {
               "id": "a6b8d0f2-0006-4c7e-9f1a-5c7e9a1b3d06",
-              "leftValue": "={{ ['telegram', 'whatsapp', 'prueba'].includes($json.fields?.Canal ?? '') && !!$json.fields?.Chat && !!$json.fields?.['Código'] }}",
+              "leftValue": "={{ ['telegram', 'whatsapp', 'prueba'].includes($json.fields?.Canal ?? '') && !!$json.fields?.Chat && !!$json.fields?.['Código'] && !String($('Al ser llamado').first().json.accion).startsWith('deshacer_') }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -639,8 +657,8 @@
       "typeVersion": 4.2,
       "onError": "continueErrorOutput",
       "position": [
-        660,
-        100
+        880,
+        320
       ],
       "parameters": {
         "method": "PATCH",
@@ -665,8 +683,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        880,
-        100
+        1320,
+        320
       ],
       "parameters": {
         "assignments": {
@@ -749,7 +767,7 @@
             {
               "id": "b7c9e1a3-0009-4d8f-8a2b-6d8f0b2c4e09",
               "name": "motivo",
-              "value": "={{ $json.actual !== undefined ? ('el pedido está en \"' + ($json.actual || 'sin estado') + '\"') : 'entrada no válida' }}",
+              "value": "={{ $json.actual !== undefined ? ($json.a_tiempo === false ? 'ya pasaron más de 30 s para deshacer' : ('el pedido está en \"' + ($json.actual || 'sin estado') + '\"')) : 'entrada no válida' }}",
               "type": "string"
             }
           ]
@@ -764,8 +782,8 @@
       "typeVersion": 3.4,
       "executeOnce": true,
       "position": [
-        1540,
-        320
+        1980,
+        700
       ],
       "parameters": {
         "assignments": {
@@ -827,19 +845,19 @@
             {
               "id": "b7c9e1a3-0016-4d8f-8a2b-6d8f0b2c4e16",
               "name": "mesa",
-              "value": "={{ Number(($('Leer pedido').isExecuted ? $('Leer pedido').first(0)?.json?.fields?.Mesa : ($('Marcar atendido').isExecuted ? $('Marcar atendido').first(0)?.json?.fields?.Mesa : 0)) ?? 0) || 0 }}",
+              "value": "={{ Number(($('Leer pedido').isExecuted ? $('Leer pedido').first(0)?.json?.fields?.Mesa : ($('Marcar atendido').isExecuted ? $('Marcar atendido').first(0)?.json?.fields?.Mesa : ($('Leer llamado').isExecuted ? $('Leer llamado').first(0)?.json?.fields?.Mesa : 0))) ?? 0) || 0 }}",
               "type": "number"
             },
             {
               "id": "b7c9e1a3-0017-4d8f-8a2b-6d8f0b2c4e17",
               "name": "estado_anterior",
-              "value": "={{ $('Reglas del cambio').isExecuted ? $('Reglas del cambio').first().json.actual : '' }}",
+              "value": "={{ $('Reglas del cambio').isExecuted ? $('Reglas del cambio').first().json.actual : ($('Leer llamado').isExecuted ? String($('Leer llamado').first(0)?.json?.fields?.Estado ?? '') : '') }}",
               "type": "string"
             },
             {
               "id": "b7c9e1a3-0018-4d8f-8a2b-6d8f0b2c4e18",
               "name": "estado",
-              "value": "={{ $json.resultado === 'ok' ? ($('Marcar atendido').isExecuted ? 'atendido' : $('Reglas del cambio').first().json.destino) : ($('Reglas del cambio').isExecuted ? $('Reglas del cambio').first().json.actual : '') }}",
+              "value": "={{ $json.resultado === 'ok' ? ($('Marcar atendido').isExecuted ? 'atendido' : ($('Reabrir llamado').isExecuted ? 'pendiente' : $('Reglas del cambio').first().json.destino)) : ($('Reglas del cambio').isExecuted ? $('Reglas del cambio').first().json.actual : ($('Leer llamado').isExecuted ? String($('Leer llamado').first(0)?.json?.fields?.Estado ?? '') : '')) }}",
               "type": "string"
             },
             {
@@ -858,6 +876,409 @@
               "id": "b7c9e1a3-0021-4d8f-8a2b-6d8f0b2c4e21",
               "name": "motivo",
               "value": "={{ $json.motivo ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d4b2f6a8-0001-4c3e-9f7a-2b4d6f8a0c01",
+      "name": "Copia del panel",
+      "notes": "Copia en wings_panel para el panel (pieza C). Sin esperar: deja pasar los datos de Marcar estado tal cual.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        2090,
+        -480
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "uJgH6IbjMWiCrj8G",
+          "mode": "id",
+          "cachedResultName": "Wings · Panel (guardar)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "pedido",
+            "registro": "={{ $json }}",
+            "estado_anterior": "={{ $('Reglas del cambio').first().json.actual }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "registro",
+              "displayName": "registro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "estado_anterior",
+              "displayName": "estado_anterior",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "d4b2f6a8-0002-4c3e-9f7a-2b4d6f8a0c02",
+      "name": "Copia del llamado",
+      "notes": "Copia en wings_panel para el panel (pieza C). Sin esperar: deja pasar los datos de Marcar atendido tal cual.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        1100,
+        320
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "uJgH6IbjMWiCrj8G",
+          "mode": "id",
+          "cachedResultName": "Wings · Panel (guardar)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "llamado",
+            "registro": "={{ $json }}",
+            "estado_anterior": "pendiente"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "registro",
+              "displayName": "registro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "estado_anterior",
+              "displayName": "estado_anterior",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "d4b2f6a8-0003-4c3e-9f7a-2b4d6f8a0c03",
+      "name": "¿Atender?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        340
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "d4b2f6a8-1003-4c3e-9f7a-2b4d6f8a0c03",
+              "leftValue": "={{ $json.accion }}",
+              "rightValue": "atender",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d4b2f6a8-0004-4c3e-9f7a-2b4d6f8a0c04",
+      "name": "Leer llamado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        880,
+        540
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7/{{ $('Al ser llamado').first().json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "d4b2f6a8-0005-4c3e-9f7a-2b4d6f8a0c05",
+      "name": "¿Se puede reabrir?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        540
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "d4b2f6a8-1005-4c3e-9f7a-2b4d6f8a0c05",
+                    "leftValue": "={{ $json.fields?.Estado === 'atendido' && (Date.now() - new Date($json.fields?.Atendido ?? 0).getTime()) <= 30000 }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reabrir"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "d4b2f6a8-2005-4c3e-9f7a-2b4d6f8a0c05",
+                    "leftValue": "={{ $json.fields?.Estado ?? '' }}",
+                    "rightValue": "pendiente",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ya estaba"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "no se puede"
+        }
+      }
+    },
+    {
+      "id": "d4b2f6a8-0006-4c3e-9f7a-2b4d6f8a0c06",
+      "name": "Reabrir llamado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1320,
+        480
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7/{{ $('Al ser llamado').first().json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': 'pendiente', 'Atendido': null } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "d4b2f6a8-0007-4c3e-9f7a-2b4d6f8a0c07",
+      "name": "Copia del reabierto",
+      "notes": "Copia en wings_panel para el panel (pieza C). Sin esperar: deja pasar los datos de Reabrir llamado tal cual.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        1540,
+        480
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "uJgH6IbjMWiCrj8G",
+          "mode": "id",
+          "cachedResultName": "Wings · Panel (guardar)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "llamado",
+            "registro": "={{ $json }}",
+            "estado_anterior": "atendido"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "registro",
+              "displayName": "registro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "estado_anterior",
+              "displayName": "estado_anterior",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "d4b2f6a8-0008-4c3e-9f7a-2b4d6f8a0c08",
+      "name": "Reabierto",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1760,
+        480
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d4b2f6a8-1008-4c3e-9f7a-2b4d6f8a0c08",
+              "name": "resultado",
+              "value": "ok",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d4b2f6a8-0009-4c3e-9f7a-2b4d6f8a0c09",
+      "name": "No se puede reabrir",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        680
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d4b2f6a8-1009-4c3e-9f7a-2b4d6f8a0c09",
+              "name": "resultado",
+              "value": "no_valido",
+              "type": "string"
+            },
+            {
+              "id": "d4b2f6a8-2009-4c3e-9f7a-2b4d6f8a0c09",
+              "name": "motivo",
+              "value": "={{ $json.fields?.Estado === 'atendido' ? 'ya pasaron más de 30 s para deshacer' : ('el llamado está en \"' + ($json.fields?.Estado || 'sin estado') + '\"') }}",
               "type": "string"
             }
           ]
@@ -907,7 +1328,7 @@
         ],
         [
           {
-            "node": "Marcar atendido",
+            "node": "¿Atender?",
             "type": "main",
             "index": 0
           }
@@ -1026,7 +1447,7 @@
       "main": [
         [
           {
-            "node": "¿Tiene chat?",
+            "node": "Copia del panel",
             "type": "main",
             "index": 0
           }
@@ -1113,7 +1534,7 @@
       "main": [
         [
           {
-            "node": "Atendido",
+            "node": "Copia del llamado",
             "type": "main",
             "index": 0
           }
@@ -1172,6 +1593,140 @@
       ]
     },
     "Error": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copia del panel": {
+      "main": [
+        [
+          {
+            "node": "¿Tiene chat?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copia del llamado": {
+      "main": [
+        [
+          {
+            "node": "Atendido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Atender?": {
+      "main": [
+        [
+          {
+            "node": "Marcar atendido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Leer llamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer llamado": {
+      "main": [
+        [
+          {
+            "node": "¿Se puede reabrir?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Se puede reabrir?": {
+      "main": [
+        [
+          {
+            "node": "Reabrir llamado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sin cambio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No se puede reabrir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reabrir llamado": {
+      "main": [
+        [
+          {
+            "node": "Copia del reabierto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copia del reabierto": {
+      "main": [
+        [
+          {
+            "node": "Reabierto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reabierto": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No se puede reabrir": {
       "main": [
         [
           {

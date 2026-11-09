@@ -1,0 +1,455 @@
+{
+  "name": "Wings · Panel (API)",
+  "settings": {
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "timezone": "America/Bogota",
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "b9a7d1e3-0000-4a8c-9d2e-6f8a0b2c4d00",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -420
+      ],
+      "parameters": {
+        "width": 900,
+        "height": 340,
+        "content": "## API del panel de recepción (pieza C) · solo desde este PC\nLa página `panel/` (http://localhost:3001) lee y toca botones por aquí. Por ngrok, desde otra página o sin JSON → **403**.\n\n- `GET /webhook/wings/panel` → `{ ok, ahora, pedidos[], llamados[], cerrados[] }`. Lee la copia **wings_panel** (últimas 12 h), **no toca Airtable**. Sin el canal `prueba` (con `?pruebas=1` sí, para las pruebas automáticas). `cerrados` = pedidos entregados o cancelados de las últimas 4 h.\n- `POST /webhook/wings/panel/accion` ← `{ tipo, id, accion }` → ejecuta **Wings · Cambiar estado** y devuelve su resultado con `ok`.\n\nEl panel pregunta cada 5 s: este flujo **no guarda las ejecuciones exitosas** (serían ~17.000 al día); las de error sí."
+      }
+    },
+    {
+      "id": "b9a7d1e3-0001-4a8c-9d2e-6f8a0b2c4d01",
+      "name": "Leer panel",
+      "webhookId": "c0b8e2f4-2a3b-4d5e-8f6a-7b9c1d3e5f61",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "wings/panel",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "http://localhost:3001,http://127.0.0.1:3001"
+        }
+      }
+    },
+    {
+      "id": "b9a7d1e3-0002-4a8c-9d2e-6f8a0b2c4d02",
+      "name": "¿Lectura desde este PC?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b9a7d1e3-1002-4a8c-9d2e-6f8a0b2c4d02",
+              "leftValue": "={{ /^(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test($json.headers?.host ?? '') && !$json.headers?.['x-forwarded-for'] && ['', 'http://localhost:3001', 'http://127.0.0.1:3001'].includes($json.headers?.origin ?? '') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b9a7d1e3-0003-4a8c-9d2e-6f8a0b2c4d03",
+      "name": "Rechazar lectura",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'solo_local' }) }}",
+        "options": {
+          "responseCode": 403
+        }
+      }
+    },
+    {
+      "id": "b9a7d1e3-0004-4a8c-9d2e-6f8a0b2c4d04",
+      "name": "Leer copia",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "position": [
+        440,
+        -100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "UYLwIZV5MkimuJSG",
+          "cachedResultName": "wings_panel"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "llego",
+              "condition": "gte",
+              "keyValue": "={{ $now.minus({ hours: 12 }).toISO() }}"
+            }
+          ]
+        },
+        "returnAll": true,
+        "orderBy": true,
+        "orderByColumn": "llego",
+        "orderByDirection": "ASC"
+      }
+    },
+    {
+      "id": "b9a7d1e3-0005-4a8c-9d2e-6f8a0b2c4d05",
+      "name": "Armar respuesta",
+      "notesInFlow": true,
+      "notes": "Why Code: reparte las filas en pedidos activos, llamados pendientes y cerrados (4 h) y abre el detalle JSON; con nodos serían 3 Filter + 3 Aggregate + Merge.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Reparte la copia (wings_panel) en lo que pinta el panel. No toca Airtable.\nconst pruebas = String($('Leer panel').first().json.query?.pruebas ?? '') === '1';\nconst ahora = Date.now();\nconst CUATRO_HORAS = 4 * 60 * 60 * 1000;\nconst ACTIVOS = ['nuevo', 'en preparación', 'en camino'];\nconst leer = (t) => { try { return JSON.parse(t || '{}'); } catch { return {}; } };\nconst fecha = (d) => (d ? new Date(d).toISOString() : '');\nconst filas = $input.all().map((i) => i.json).filter((f) => f.registro && (pruebas || f.canal !== 'prueba'));\nconst armar = (f) => ({\n  tipo: f.tipo, id: f.registro, codigo: f.codigo || '', mesa: Number(f.mesa) || 0, canal: f.canal || '',\n  cliente: f.cliente || '', estado: f.estado || '', estado_anterior: f.estado_anterior || '',\n  llego: fecha(f.llego), cambio: fecha(f.cambio || f.llego), detalle: leer(f.detalle),\n});\nconst pedidos = filas.filter((f) => f.tipo === 'pedido' && ACTIVOS.includes(f.estado)).map(armar);\nconst llamados = filas.filter((f) => f.tipo === 'llamado' && f.estado === 'pendiente').map(armar);\nconst cerrados = filas\n  .filter((f) => f.tipo === 'pedido' && ['entregado', 'cancelado'].includes(f.estado) && ahora - new Date(f.cambio || f.llego).getTime() <= CUATRO_HORAS)\n  .map(armar)\n  .sort((a, b) => new Date(b.cambio) - new Date(a.cambio));\nreturn [{ json: { ok: true, ahora: new Date(ahora).toISOString(), pedidos, llamados, cerrados } }];"
+      }
+    },
+    {
+      "id": "b9a7d1e3-0006-4a8c-9d2e-6f8a0b2c4d06",
+      "name": "Responder panel",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "b9a7d1e3-0007-4a8c-9d2e-6f8a0b2c4d07",
+      "name": "Responder error de lectura",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        60
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'copia', mensaje: String($json.error?.message ?? $json.error ?? '').slice(0, 200) }) }}",
+        "options": {
+          "responseCode": 500,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "b9a7d1e3-0008-4a8c-9d2e-6f8a0b2c4d08",
+      "name": "Acción",
+      "webhookId": "d1c9f3a5-3b4c-4e6f-9a7b-8c0d2e4f6a71",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        420
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wings/panel/accion",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "http://localhost:3001,http://127.0.0.1:3001"
+        }
+      }
+    },
+    {
+      "id": "b9a7d1e3-0009-4a8c-9d2e-6f8a0b2c4d09",
+      "name": "¿Acción desde este PC?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b9a7d1e3-1009-4a8c-9d2e-6f8a0b2c4d09",
+              "leftValue": "={{ /^(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test($json.headers?.host ?? '') && !$json.headers?.['x-forwarded-for'] && ['', 'http://localhost:3001', 'http://127.0.0.1:3001'].includes($json.headers?.origin ?? '') && String($json.headers?.['content-type'] ?? '').startsWith('application/json') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b9a7d1e3-0010-4a8c-9d2e-6f8a0b2c4d10",
+      "name": "Rechazar acción",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        580
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'solo_local' }) }}",
+        "options": {
+          "responseCode": 403
+        }
+      }
+    },
+    {
+      "id": "b9a7d1e3-0011-4a8c-9d2e-6f8a0b2c4d11",
+      "name": "Cambiar estado",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        440,
+        320
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "c4YvF8xjDgQX3BpH",
+          "mode": "id",
+          "cachedResultName": "Wings · Cambiar estado"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "={{ String($json.body?.tipo ?? '') }}",
+            "id": "={{ String($json.body?.id ?? '') }}",
+            "accion": "={{ String($json.body?.accion ?? '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "accion",
+              "displayName": "accion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b9a7d1e3-0012-4a8c-9d2e-6f8a0b2c4d12",
+      "name": "Responder acción",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        320
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $json, { ok: ['ok', 'sin_cambio'].includes($json.resultado), resultado: $json.resultado ?? 'error', motivo: $json.motivo || (typeof $json.error === 'string' ? $json.error : ($json.error?.message ?? '')) })) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Leer panel": {
+      "main": [
+        [
+          {
+            "node": "¿Lectura desde este PC?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Lectura desde este PC?": {
+      "main": [
+        [
+          {
+            "node": "Leer copia",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rechazar lectura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer copia": {
+      "main": [
+        [
+          {
+            "node": "Armar respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder error de lectura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar respuesta": {
+      "main": [
+        [
+          {
+            "node": "Responder panel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acción": {
+      "main": [
+        [
+          {
+            "node": "¿Acción desde este PC?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Acción desde este PC?": {
+      "main": [
+        [
+          {
+            "node": "Cambiar estado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rechazar acción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cambiar estado": {
+      "main": [
+        [
+          {
+            "node": "Responder acción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

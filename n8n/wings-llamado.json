@@ -13,11 +13,11 @@
       "typeVersion": 1,
       "position": [
         -60,
-        -420
+        -580
       ],
       "parameters": {
-        "content": "## Wings · Llamado (cuenta y mesero)\nCuando un cliente pide la cuenta o llama al mesero desde el chat. Sin nada de Telegram: lo llama *Wings · Mesas*.\n\n**Entra**: `tipo` (cuenta | mesero), `mesa`, `canal` (telegram/whatsapp/prueba), `chat`, `cliente` (todo texto).\n\n**Sale 1 item**: `resultado` (ok | error), `llamado_id`, `tipo`, `detalle`, `pedidos` [{ codigo, total, estado }], `total` y, si falla, `motivo`.\n- mesero → crea el llamado en Airtable (tabla Llamados, estado pendiente). 1 llamada.\n- cuenta → busca los pedidos confirmados de ese chat en las últimas 4 horas (ni borradores ni cancelados) y crea el llamado con el total. 2 llamadas.\n\nEl límite de un aviso igual cada 3 minutos lo pone *Wings · Mesas* (sesión del chat). Recepción lo marca atendido con *Wings · Cambiar estado*.",
-        "height": 380,
+        "content": "## Wings · Llamado (cuenta y mesero)\nCuando un cliente pide la cuenta o llama al mesero desde el chat. Sin nada de Telegram: lo llama *Wings · Mesas*.\n\n**Entra**: `tipo` (cuenta | mesero), `mesa`, `canal` (telegram/whatsapp/prueba), `chat`, `cliente` (todo texto).\n\n**Sale 1 item**: `resultado` (ok | error), `llamado_id`, `tipo`, `detalle`, `pedidos` [{ codigo, total, estado }], `total` y, si falla, `motivo`.\n- mesero → crea el llamado en Airtable (tabla Llamados, estado pendiente). 1 llamada.\n- cuenta → busca la última cuenta de ese chat que recepción ya atendió (lo de antes ya se cobró) y suma los pedidos confirmados después de esa cuenta, máximo 4 horas atrás (ni borradores ni cancelados). Crea el llamado con el total. 3 llamadas.\n\nEl límite de un aviso igual cada 3 minutos (15 s en el canal prueba) lo pone *Wings · Mesas* (sesión del chat). Recepción lo marca atendido con *Wings · Cambiar estado*.",
+        "height": 440,
         "width": 680,
         "color": 4
       }
@@ -129,13 +129,13 @@
     {
       "id": "c2e4a6b8-0005-4d3f-9a5c-1e3f5a7c9b05",
       "name": "Pedidos de la cuenta",
-      "notes": "Why HTTP: igual que el resto del proyecto (filterByFormula + sort + maxRecords en una sola llamada).",
+      "notes": "Why HTTP: igual que el resto del proyecto (filterByFormula + sort + maxRecords en una sola llamada). Solo entra lo confirmado después de la última cuenta atendida (si la hay).",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "onError": "continueErrorOutput",
       "position": [
-        660,
-        -200
+        880,
+        -240
       ],
       "parameters": {
         "method": "GET",
@@ -147,7 +147,7 @@
           "parameters": [
             {
               "name": "filterByFormula",
-              "value": "={{ \"AND({Canal}='\" + $('Al ser llamado').first().json.canal + \"', {Chat}='\" + String($('Al ser llamado').first().json.chat).replace(/[^A-Za-z0-9_-]/g, '') + \"', OR({Estado}='nuevo', {Estado}='en preparación', {Estado}='en camino', {Estado}='entregado'), IS_AFTER({Confirmado}, DATEADD(NOW(), -4, 'hours')))\" }}"
+              "value": "={{ \"AND({Canal}='\" + $('Al ser llamado').first().json.canal + \"', {Chat}='\" + String($('Al ser llamado').first().json.chat).replace(/[^A-Za-z0-9_-]/g, '') + \"', OR({Estado}='nuevo', {Estado}='en preparación', {Estado}='en camino', {Estado}='entregado'), IS_AFTER({Confirmado}, DATEADD(NOW(), -4, 'hours'))\" + ($json.records?.[0]?.fields?.Creado ? \", IS_AFTER({Confirmado}, DATETIME_PARSE('\" + String($json.records[0].fields.Creado).replace(/[^0-9TZ:.+-]/g, '') + \"'))\" : \"\") + \")\" }}"
             },
             {
               "name": "maxRecords",
@@ -179,11 +179,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        880,
+        1100,
         -100
       ],
       "parameters": {
-        "jsCode": "// Arma el detalle del llamado y, si es la cuenta, la lista de pedidos con el total.\nconst ent = $('Al ser llamado').first().json;\nlet registros = [];\ntry { registros = $('Pedidos de la cuenta').first()?.json?.records || []; } catch { registros = []; } // si es el mesero, no hubo búsqueda\nconst plata = (n) => '$' + String(Math.round(Number(n) || 0)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\nconst pedidos = registros.map((r) => ({\n  codigo: String(r.fields?.['Código'] ?? ''),\n  total: Number(r.fields?.Total) || 0,\n  estado: String(r.fields?.Estado ?? ''),\n}));\nconst total = pedidos.reduce((t, p) => t + p.total, 0);\nconst mesa = Number(ent.mesa);\nlet detalle = `Mesa ${mesa} llama al mesero`;\nif (ent.tipo === 'cuenta') {\n  detalle = `Mesa ${mesa} pide la cuenta · ` + (pedidos.length\n    ? `${pedidos.length} ${pedidos.length === 1 ? 'pedido' : 'pedidos'} por el chat: ${plata(total)}`\n    : 'sin pedidos por el chat');\n}\nreturn [{ json: { detalle, pedidos, total, mesa, cliente: String(ent.cliente ?? '').slice(0, 60) } }];"
+        "jsCode": "// Arma el detalle del llamado y, si es la cuenta, la lista de pedidos con el total.\nconst ent = $('Al ser llamado').first().json;\nlet registros = [];\ntry { registros = $('Pedidos de la cuenta').first()?.json?.records || []; } catch { registros = []; } // si es el mesero, no hubo búsqueda\nconst plata = (n) => '$' + String(Math.round(Number(n) || 0)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\nconst pedidos = registros.map((r) => ({\n  codigo: String(r.fields?.['Código'] ?? ''),\n  total: Number(r.fields?.Total) || 0,\n  estado: String(r.fields?.Estado ?? ''),\n}));\nconst total = pedidos.reduce((t, p) => t + p.total, 0);\nconst mesa = Number(ent.mesa);\nlet detalle = `Mesa ${mesa} llama al mesero`;\nif (ent.tipo === 'cuenta') {\n  detalle = `Mesa ${mesa} pide la cuenta · ` + (pedidos.length\n    ? `${pedidos.length} ${pedidos.length === 1 ? 'pedido' : 'pedidos'} por el chat: ${plata(total)}`\n    : 'sin pedidos nuevos por el chat');\n}\nreturn [{ json: { detalle, pedidos, total, mesa, cliente: String(ent.cliente ?? '').slice(0, 60) } }];"
       }
     },
     {
@@ -193,7 +193,7 @@
       "typeVersion": 4.2,
       "onError": "continueErrorOutput",
       "position": [
-        1100,
+        1320,
         -100
       ],
       "parameters": {
@@ -219,7 +219,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1320,
+        1760,
         -100
       ],
       "parameters": {
@@ -273,7 +273,7 @@
       "typeVersion": 3.4,
       "executeOnce": true,
       "position": [
-        880,
+        1100,
         200
       ],
       "parameters": {
@@ -319,6 +319,122 @@
         },
         "options": {}
       }
+    },
+    {
+      "id": "f6d4b8c0-0001-4e5a-9b9c-4d6f8b0c2e01",
+      "name": "Copia del panel",
+      "notes": "Copia en wings_panel para el panel (pieza C). Sin esperar: deja pasar los datos de Crear llamado tal cual.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        1540,
+        -100
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "uJgH6IbjMWiCrj8G",
+          "mode": "id",
+          "cachedResultName": "Wings · Panel (guardar)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "llamado",
+            "registro": "={{ $json.records?.[0] ?? {} }}",
+            "estado_anterior": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "registro",
+              "displayName": "registro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "estado_anterior",
+              "displayName": "estado_anterior",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "7b9d1f3a-5c2e-4a8b-9d6f-1e3a5c7b9d21",
+      "name": "Última cuenta atendida",
+      "notes": "Why HTTP: igual que el resto del proyecto (filterByFormula + sort + maxRecords en una sola llamada). Lo que el cliente pidió antes de esa cuenta ya se cobró.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        660,
+        -240
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filterByFormula",
+              "value": "={{ \"AND({Canal}='\" + $('Al ser llamado').first().json.canal + \"', {Chat}='\" + String($('Al ser llamado').first().json.chat).replace(/[^A-Za-z0-9_-]/g, '') + \"', {Tipo}='cuenta', {Estado}='atendido', IS_AFTER({Creado}, DATEADD(NOW(), -4, 'hours')))\" }}"
+            },
+            {
+              "name": "maxRecords",
+              "value": "1"
+            },
+            {
+              "name": "sort[0][field]",
+              "value": "Creado"
+            },
+            {
+              "name": "sort[0][direction]",
+              "value": "desc"
+            },
+            {
+              "name": "fields[]",
+              "value": "Creado"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
     }
   ],
   "connections": {
@@ -355,7 +471,7 @@
       "main": [
         [
           {
-            "node": "Pedidos de la cuenta",
+            "node": "Última cuenta atendida",
             "type": "main",
             "index": 0
           }
@@ -402,7 +518,36 @@
       "main": [
         [
           {
+            "node": "Copia del panel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copia del panel": {
+      "main": [
+        [
+          {
             "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Última cuenta atendida": {
+      "main": [
+        [
+          {
+            "node": "Pedidos de la cuenta",
             "type": "main",
             "index": 0
           }

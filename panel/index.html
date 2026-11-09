@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#c2410c">
+  <title>Recepción</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="estilos.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="barra">
+    <h1 class="barra__titulo"><span id="nombre-restaurante">Demo Wings</span> · Recepción</h1>
+    <div class="barra__lado">
+      <span class="conexion" id="conexion" role="status">Conectando…</span>
+      <button type="button" class="boton boton--claro boton--chico" id="boton-sonido" aria-pressed="false">🔇 Activar sonido</button>
+    </div>
+  </header>
+
+  <div class="aviso-conexion" id="aviso-conexion" role="alert" hidden>
+    Sin conexión con n8n. Lo intento otra vez cada 5 segundos; lo que ves puede estar desactualizado.
+  </div>
+
+  <section class="llamados" id="llamados" aria-label="La cuenta y el mesero" hidden></section>
+
+  <main class="tablero" id="tablero" aria-label="Pedidos">
+    <p class="cargando">Cargando pedidos…</p>
+  </main>
+
+  <details class="cerrados" id="cerrados">
+    <summary id="cerrados-titulo">Entregados y cancelados (últimas 4 h)</summary>
+    <ul class="cerrados__lista" id="cerrados-lista"></ul>
+  </details>
+
+  <div class="deshacer" id="deshacer" role="status" aria-live="polite" hidden>
+    <span class="deshacer__texto" id="deshacer-texto"></span>
+    <button type="button" class="deshacer__boton" id="deshacer-boton">↩️ Deshacer</button>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog class="dialogo" id="dialogo-cancelar" aria-labelledby="dialogo-titulo">
+    <p class="dialogo__titulo" id="dialogo-titulo">¿Cancelar el pedido?</p>
+    <p class="dialogo__texto" id="dialogo-texto"></p>
+    <div class="dialogo__botones">
+      <button type="button" class="boton boton--claro" id="dialogo-no">No, volver</button>
+      <button type="button" class="boton boton--peligro-lleno" id="dialogo-si">Sí, cancelar</button>
+    </div>
+  </dialog>
+
+  <div class="empezar" id="empezar">
+    <div class="empezar__caja" role="dialog" aria-modal="true" aria-labelledby="empezar-titulo">
+      <p class="empezar__titulo" id="empezar-titulo">Panel de recepción</p>
+      <p>Aquí llegan los pedidos confirmados, la cuenta y los llamados al mesero.</p>
+      <p>Toca <strong>Empezar</strong> para que suenen los avisos.</p>
+      <button type="button" class="boton boton--grande" id="empezar-boton">Empezar</button>
+    </div>
+  </div>
+</body>
+</html>

@@ -15,7 +15,7 @@
         -340
       ],
       "parameters": {
-        "content": "## Wings · Pruebas del bot\n`POST /webhook/wings/prueba-bot` para probar *Wings · Mesas* **sin Telegram** (canal `prueba`). Lo usa `npm run test:bot`.\n\n- `{ chat, nombre, tipo, texto, dato }` → responde lo que contestaría el bot (`respuestas`, `cerrar`, `avisos`).\n- `{ tipo: 'ver_sesion', chat }` → devuelve la fila de `wings_chats` (para revisar recordatorios).\n- `{ tipo: 'estado', chat, objeto: 'pedido' | 'llamado', id, accion }` → llama a *Wings · Cambiar estado* (hace de recepción mientras no exista el panel). Sirve con cualquier pedido, también los de Telegram: así se prueban los avisos en el celular.\n\n**Solo acepta llamadas hechas desde este PC** (`localhost`, sin `x-forwarded-for`): lo que entra por ngrok recibe 403.",
+        "content": "## Wings · Pruebas del bot\n`POST /webhook/wings/prueba-bot` para probar *Wings · Mesas* **sin Telegram** (canal `prueba`). Lo usa `npm run test:bot`.\n\n- `{ chat, nombre, tipo, texto, dato }` → responde lo que contestaría el bot (`respuestas`, `cerrar`, `avisos`).\n- `{ tipo: 'ver_sesion', chat }` → devuelve la fila de `wings_chats` (para revisar recordatorios).\n- `{ tipo: 'estado', chat, objeto: 'pedido' | 'llamado', id, accion }` → llama a *Wings · Cambiar estado* (hace de recepción en las pruebas automáticas; en la demo, recepción es el panel). Sirve con cualquier pedido, también los de Telegram: así se prueban los avisos en el celular.\n\n**Solo acepta llamadas hechas desde este PC** (`localhost`, sin `x-forwarded-for`): lo que entra por ngrok recibe 403.",
         "height": 330,
         "width": 620,
         "color": 4
