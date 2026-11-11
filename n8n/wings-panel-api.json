@@ -4,7 +4,8 @@
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "none",
     "timezone": "America/Bogota",
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "hYCparGmivlIV4Fb"
   },
   "nodes": [
     {

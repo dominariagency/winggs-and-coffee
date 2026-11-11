@@ -1,13 +1,20 @@
 {
   "name": "Wings · Menú (GET)",
-  "settings": { "executionOrder": "v1", "timezone": "America/Bogota" },
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "errorWorkflow": "hYCparGmivlIV4Fb"
+  },
   "nodes": [
     {
       "id": "d3f0a003-0000-4000-8000-000000000001",
       "name": "Nota",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-40, -320],
+      "position": [
+        -40,
+        -320
+      ],
       "parameters": {
         "content": "## Menú para la página web\n`GET /webhook/wings/menu` → `{ ok, categorias[], platos[] }` (solo platos **activos**).\n\nGuarda una **copia del menú en n8n por 2 minutos**: Airtable se consulta como máximo cada 2 minutos, no en cada visita (cuida las 1.000 llamadas/mes de Airtable gratis). Si marcas un plato *Agotado*, se ve en máximo 2 minutos; el pedido igual revisa en vivo.\nSi Airtable falla, responde con la última copia guardada.\nEl encabezado `X-Menu-Origen` dice de dónde salió: copia, airtable o respaldo.",
         "height": 260,
@@ -20,12 +27,17 @@
       "webhookId": "3b7e1d5f-9a2c-4e8b-b6d4-1c3e5a7f9b20",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [0, 0],
+      "position": [
+        0,
+        0
+      ],
       "parameters": {
         "httpMethod": "GET",
         "path": "wings/menu",
         "responseMode": "responseNode",
-        "options": { "allowedOrigins": "*" }
+        "options": {
+          "allowedOrigins": "*"
+        }
       }
     },
     {
@@ -33,7 +45,10 @@
       "name": "¿Copia vigente?",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [220, 0],
+      "position": [
+        220,
+        0
+      ],
       "parameters": {
         "jsCode": "// Copia del menú guardada en n8n: Airtable se consulta máximo cada 2 minutos, no en cada visita.\nconst VIGENCIA_MS = 2 * 60 * 1000;\nconst copia = $getWorkflowStaticData('global').menu;\nreturn [{ json: { vigente: Boolean(copia && Date.now() - copia.guardado < VIGENCIA_MS) } }];"
       }
@@ -43,16 +58,27 @@
       "name": "¿Vigente?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [440, 0],
+      "position": [
+        440,
+        0
+      ],
       "parameters": {
         "conditions": {
-          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
           "conditions": [
             {
               "id": "f2b00001-0000-4000-8000-000000000002",
               "leftValue": "={{ $json.vigente }}",
               "rightValue": "",
-              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
             }
           ],
           "combinator": "and"
@@ -65,23 +91,37 @@
       "name": "Usar copia",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [660, -200],
-      "parameters": { "jsCode": "return [{ json: $getWorkflowStaticData('global').menu.datos }];" }
+      "position": [
+        660,
+        -200
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $getWorkflowStaticData('global').menu.datos }];"
+      }
     },
     {
       "id": "d3f0a003-0000-4000-8000-000000000013",
       "name": "Responder copia",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [880, -200],
+      "position": [
+        880,
+        -200
+      ],
       "parameters": {
         "respondWith": "firstIncomingItem",
         "options": {
           "responseCode": 200,
           "responseHeaders": {
             "entries": [
-              { "name": "Cache-Control", "value": "no-store" },
-              { "name": "X-Menu-Origen", "value": "copia" }
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "X-Menu-Origen",
+                "value": "copia"
+              }
             ]
           }
         }
@@ -93,7 +133,10 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "onError": "continueErrorOutput",
-      "position": [660, 100],
+      "position": [
+        660,
+        100
+      ],
       "parameters": {
         "method": "GET",
         "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblrIaUZGkiZLqv9X",
@@ -102,31 +145,59 @@
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
-            { "name": "filterByFormula", "value": "{Activo}" },
-            { "name": "sort[0][field]", "value": "Orden" },
-            { "name": "sort[0][direction]", "value": "asc" },
-            { "name": "pageSize", "value": "100" }
+            {
+              "name": "filterByFormula",
+              "value": "{Activo}"
+            },
+            {
+              "name": "sort[0][field]",
+              "value": "Orden"
+            },
+            {
+              "name": "sort[0][direction]",
+              "value": "asc"
+            },
+            {
+              "name": "pageSize",
+              "value": "100"
+            }
           ]
         },
         "options": {
           "pagination": {
             "pagination": {
               "paginationMode": "updateAParameterInEachRequest",
-              "parameters": { "parameters": [{ "type": "qs", "name": "offset", "value": "={{ $response.body.offset }}" }] },
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "qs",
+                    "name": "offset",
+                    "value": "={{ $response.body.offset }}"
+                  }
+                ]
+              },
               "paginationCompleteWhen": "other",
               "completeExpression": "={{ !$response.body.offset }}"
             }
           }
         }
       },
-      "credentials": { "airtableTokenApi": { "id": "SSeV7gQV2Mfd0nPR", "name": "Airtable Demo Wings" } }
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
     },
     {
       "id": "d3f0a003-0000-4000-8000-000000000004",
       "name": "Armar menú",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [880, 0],
+      "position": [
+        880,
+        0
+      ],
       "parameters": {
         "jsCode": "// Convierte los registros de Airtable en el JSON limpio que usa la página y guarda la copia.\nconst registros = $input.all().flatMap((item) => item.json.records || []);\n\nconst platos = registros\n  .map((r) => {\n    const f = r.fields || {};\n    const foto = (f['Foto'] || [])[0];\n    return {\n      id: r.id,\n      nombre: (f['Nombre'] || '').trim(),\n      categoria: f['Categoría'] || 'Otros',\n      descripcion: f['Descripción'] || '',\n      ingredientes: f['Ingredientes'] || '',\n      alergenos: f['Alérgenos'] || [],\n      precio: Number(f['Precio']) || 0,\n      foto: foto ? (foto.thumbnails?.large?.url || foto.url) : null,\n      foto_grande: foto ? (foto.thumbnails?.full?.url || foto.url) : null,\n      agotado: f['Agotado'] === true,\n      orden: typeof f['Orden'] === 'number' ? f['Orden'] : 9999,\n    };\n  })\n  // Una fila a medio llenar en Airtable (sin nombre o sin precio) no sale en el menú.\n  .filter((p) => p.nombre && p.precio > 0)\n  .sort((a, b) => a.orden - b.orden);\n\n// Las categorías salen en el orden de su primer plato.\nconst categorias = [...new Set(platos.map((p) => p.categoria))];\nconst datos = { ok: true, categorias, platos: platos.map(({ orden, ...resto }) => resto) };\n\nconst estatico = $getWorkflowStaticData('global');\nestatico.menu = { datos, guardado: Date.now() };\ndelete estatico.cargas; // contador del freno anterior, ya no se usa\nreturn [{ json: datos }];"
       }
@@ -136,15 +207,24 @@
       "name": "Responder menú",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [1100, 0],
+      "position": [
+        1100,
+        0
+      ],
       "parameters": {
         "respondWith": "firstIncomingItem",
         "options": {
           "responseCode": 200,
           "responseHeaders": {
             "entries": [
-              { "name": "Cache-Control", "value": "no-store" },
-              { "name": "X-Menu-Origen", "value": "airtable" }
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "X-Menu-Origen",
+                "value": "airtable"
+              }
             ]
           }
         }
@@ -155,7 +235,10 @@
       "name": "Respaldo",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [880, 220],
+      "position": [
+        880,
+        220
+      ],
       "parameters": {
         "jsCode": "// Si Airtable falla, se sirve la última copia guardada (aunque esté vieja) en vez de un error.\nconst copia = $getWorkflowStaticData('global').menu;\nif (copia) return [{ json: copia.datos }];\nreturn [{ json: { ok: false, error: 'menu_no_disponible',\n  mensaje: 'No pudimos cargar el menú. Intenta de nuevo en un momento.' } }];"
       }
@@ -165,28 +248,214 @@
       "name": "Responder respaldo",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [1100, 220],
+      "position": [
+        1100,
+        220
+      ],
       "parameters": {
         "respondWith": "firstIncomingItem",
         "options": {
           "responseCode": "={{ $json.ok === false ? 502 : 200 }}",
           "responseHeaders": {
             "entries": [
-              { "name": "Cache-Control", "value": "no-store" },
-              { "name": "X-Menu-Origen", "value": "={{ $json.ok === false ? 'ninguno' : 'respaldo' }}" }
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "X-Menu-Origen",
+                "value": "={{ $json.ok === false ? 'ninguno' : 'respaldo' }}"
+              }
             ]
           }
+        }
+      }
+    },
+    {
+      "id": "a7d0c5b8-3f94-4cbe-8427-6d8b1f4a3c71",
+      "name": "Avisar falla",
+      "notes": "Airtable no dejó leer los platos (la página recibe la última copia o un error): se le cuenta a Wings · Alertas (Telegram de Mai), sin esperarlo. Va al lado de Respaldo, no cambia la respuesta.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        880,
+        420
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "hYCparGmivlIV4Fb",
+          "mode": "id",
+          "cachedResultName": "Wings · Alertas"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "flujo": "={{ $workflow.name }}",
+            "flujo_id": "={{ $workflow.id }}",
+            "donde": "={{ $prevNode.name }}",
+            "motivo": "={{ typeof $json.error === 'string' && $json.error.length > 12 ? $json.error : ($json.error?.message || $json.error?.description || $json.motivo || $json.detalle || $json.description || $json.carta || $json.mensaje || ($json.error ? JSON.stringify($json.error) : 'sin detalle')) }}",
+            "ejecucion": "={{ $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "flujo",
+              "displayName": "flujo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "flujo_id",
+              "displayName": "flujo_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "donde",
+              "displayName": "donde",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "ejecucion",
+              "displayName": "ejecucion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
         }
       }
     }
   ],
   "connections": {
-    "Webhook": { "main": [[{ "node": "¿Copia vigente?", "type": "main", "index": 0 }]] },
-    "¿Copia vigente?": { "main": [[{ "node": "¿Vigente?", "type": "main", "index": 0 }]] },
-    "¿Vigente?": { "main": [[{ "node": "Usar copia", "type": "main", "index": 0 }], [{ "node": "Leer platos", "type": "main", "index": 0 }]] },
-    "Usar copia": { "main": [[{ "node": "Responder copia", "type": "main", "index": 0 }]] },
-    "Leer platos": { "main": [[{ "node": "Armar menú", "type": "main", "index": 0 }], [{ "node": "Respaldo", "type": "main", "index": 0 }]] },
-    "Armar menú": { "main": [[{ "node": "Responder menú", "type": "main", "index": 0 }]] },
-    "Respaldo": { "main": [[{ "node": "Responder respaldo", "type": "main", "index": 0 }]] }
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "¿Copia vigente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Copia vigente?": {
+      "main": [
+        [
+          {
+            "node": "¿Vigente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Vigente?": {
+      "main": [
+        [
+          {
+            "node": "Usar copia",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Leer platos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usar copia": {
+      "main": [
+        [
+          {
+            "node": "Responder copia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer platos": {
+      "main": [
+        [
+          {
+            "node": "Armar menú",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respaldo",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Avisar falla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar menú": {
+      "main": [
+        [
+          {
+            "node": "Responder menú",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respaldo": {
+      "main": [
+        [
+          {
+            "node": "Responder respaldo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   }
 }

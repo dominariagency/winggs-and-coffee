@@ -3,7 +3,8 @@
   "settings": {
     "timezone": "America/Bogota",
     "executionOrder": "v1",
-    "callerPolicy": "workflowsFromSameOwner"
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "hYCparGmivlIV4Fb"
   },
   "nodes": [
     {
@@ -16,7 +17,7 @@
         -560
       ],
       "parameters": {
-        "content": "## Wings · Domicilio (pedido)\nLo único que guarda domicilios. Lo llaman las herramientas de la IA de *Wings · Domicilios (agente IA)* (Cotizar_pedido y Guardar_pedido) y *Wings · Pruebas del bot* (canal prueba).\n\n**Entra**: `accion` (cotizar | guardar), `canal` (telegram | whatsapp | prueba), `chat`, `items` [{ plato_id, cantidad, notas }] y, para guardar, `cliente`, `direccion`, `telefono`, `pago` (efectivo | QR) y `nota`.\n\n**Sale 1 item**: `ok`, `resultado` (cotizacion | ok | no_valido | ocupado | error), `codigo`, `pedido_id`, `lineas`, `subtotal`, `domicilio`, `total`, `duplicado`, `error` y `mensaje` (para que la IA le explique al cliente).\n\n- Precios: nunca los pone la IA. cotizar usa la copia del menú (0 o 1 llamadas a Airtable); guardar los vuelve a leer de Airtable.\n- guardar: candado `domicilio:<canal>:<chat>` (30 s), máximo 3 domicilios por chat por hora, el mismo pedido en 2 min devuelve el que ya existe. Crea el pedido directo en \"nuevo\" (Tipo domicilio, Total = productos + domicilio), sus Líneas de pedido y la copia del panel. 4 o 5 llamadas.\n- El costo del domicilio (3.000) está en *Validar*: es el mismo de la configuración del bot.",
+        "content": "## Wings · Domicilio (pedido)\nLo único que guarda domicilios. Lo llaman las herramientas de la IA de *Wings · Domicilios (agente IA)* (Cotizar_pedido y Guardar_pedido) y *Wings · Pruebas del bot* (canal prueba).\n\n**Entra**: `accion` (cotizar | guardar), `canal` (telegram | whatsapp | prueba), `chat`, `items` [{ plato_id, cantidad, notas }] y, para guardar, `cliente`, `direccion`, `telefono`, `pago` (efectivo | QR) y `nota`.\n\n**Sale 1 item**: `ok`, `resultado` (cotizacion | ok | no_valido | ocupado | error), `codigo`, `pedido_id`, `lineas`, `subtotal`, `domicilio`, `total`, `duplicado`, `error` y `mensaje` (para que la IA le explique al cliente).\n\n- Precios: nunca los pone la IA. cotizar usa la copia del menú (0 o 1 llamadas a Airtable); guardar los vuelve a leer de Airtable.\n- guardar: candado `domicilio:<canal>:<chat>` (30 s), máximo 3 domicilios por chat por hora, el mismo pedido en 2 min devuelve el que ya existe. Crea el pedido directo en \"nuevo\" (Tipo domicilio, Total = productos + domicilio), sus Líneas de pedido y la copia del panel. 4 o 5 llamadas.\n- Horario: fuera de 10 a.m. a 11 p.m. guardar responde `no_valido` con error `cerrado` (cotizar sí se puede). En el canal prueba solo aplica si llega `hora_prueba` (0 a 23). Las horas están en *Validar* y en la configuración del bot.\n- Si hay un error técnico (Airtable, candado), además de responder `error` avisa a *Wings · Alertas* sin esperarlo.\n- El costo del domicilio (3.000) está en *Validar*: es el mismo de la configuración del bot.",
         "height": 480,
         "width": 780,
         "color": 4
@@ -70,6 +71,10 @@
             {
               "name": "nota",
               "type": "string"
+            },
+            {
+              "name": "hora_prueba",
+              "type": "string"
             }
           ]
         }
@@ -86,7 +91,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// Revisa lo que llega (de la IA o de las pruebas). Nunca se confía en precios: solo ids de plato, cantidades y notas.\nconst ent = $input.first().json;\nconst LIMITES = { lineas: 20, cantidad: 20, unidades: 100, notas: 120 }; // iguales al menú web y a \"Validar pedido\"\nconst COSTO_DOMICILIO = 3000; // el mismo de \"Configuración\" en Wings · Domicilios (agente IA): si cambia, cambiar los dos\nconst ID_PLATO = /^rec[A-Za-z0-9]{14}$/;\nconst malo = (error, mensaje, extra = {}) => [{ json: { valido: false, error, mensaje, ...extra } }];\nconst limpiar = (t) => String(t ?? '').replace(/[\\u0000-\\u001F\\u007F]/g, ' ').replace(/\\s+/g, ' ').trim();\n\nconst accion = String(ent.accion ?? '');\nif (!['cotizar', 'guardar'].includes(accion)) return malo('entrada_invalida', 'La acción debe ser cotizar o guardar.');\nconst canal = String(ent.canal ?? '');\nif (!['telegram', 'whatsapp', 'prueba'].includes(canal)) return malo('entrada_invalida', 'Canal no válido.');\nconst chat = String(ent.chat ?? '');\nif (!/^[A-Za-z0-9_-]{1,64}$/.test(chat)) return malo('entrada_invalida', 'Chat no válido.');\n\n// La IA a veces manda la lista como texto JSON o envuelta en { items: [...] }.\nlet items = ent.items;\nif (typeof items === 'string') { try { items = JSON.parse(items); } catch { items = null; } }\nif (items && !Array.isArray(items) && Array.isArray(items.items)) items = items.items;\nif (!Array.isArray(items) || !items.length) return malo('pedido_vacio', 'El pedido no tiene platos.');\nif (items.length > LIMITES.lineas) return malo('pedido_invalido', `Máximo ${LIMITES.lineas} platos distintos por pedido.`);\n\nconst limpios = [];\nfor (const it of items) {\n  if (!it || typeof it !== 'object') return malo('pedido_invalido', 'Hay un plato que no entiendo.');\n  const plato_id = String(it.plato_id ?? '');\n  if (!ID_PLATO.test(plato_id)) return malo('pedido_invalido', 'Hay un plato que no está en la carta: usa el id que trae la carta.');\n  const cantidad = Number(it.cantidad);\n  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > LIMITES.cantidad) {\n    return malo('pedido_invalido', `La cantidad de cada plato debe ser de 1 a ${LIMITES.cantidad}.`);\n  }\n  const notas = limpiar(it.notas);\n  if (notas.length > LIMITES.notas) return malo('pedido_invalido', `Las notas de cada plato pueden tener máximo ${LIMITES.notas} caracteres.`);\n  limpios.push({ plato_id, cantidad, notas });\n}\nif (limpios.reduce((s, l) => s + l.cantidad, 0) > LIMITES.unidades) {\n  return malo('pedido_invalido', `Máximo ${LIMITES.unidades} unidades por pedido. Para pedidos grandes, que hable con el restaurante.`);\n}\n\nconst base = { valido: true, accion, canal, chat, items: limpios, costo_domicilio: COSTO_DOMICILIO };\nif (accion === 'cotizar') return [{ json: base }];\n\n// Guardar: los datos de entrega.\nconst cliente = limpiar(ent.cliente);\nconst direccion = limpiar(ent.direccion);\n// Teléfono de Colombia: 10 dígitos (celular 3XX o fijo 60X). Si viene con +57 o 57 adelante, se quita.\nlet telefono = String(ent.telefono ?? '').replace(/\\D/g, '');\nif (telefono.length === 12 && telefono.startsWith('57')) telefono = telefono.slice(2);\nconst p = limpiar(ent.pago).toLowerCase();\nconst pago = p.includes('efectivo') ? 'efectivo' : /\\bqr\\b/.test(p) ? 'QR' : '';\nconst nota = limpiar(ent.nota);\nconst faltan = [];\nif (!/[a-záéíóúñü]{2,}/i.test(cliente) || cliente.length > 60) faltan.push('nombre');\n// Solo el barrio (\"Barrio obrero\") no sirve para encontrar la casa: sin ningún número, la dirección necesita\n// más de 3 palabras (una referencia, por ejemplo \"barrio Obrero, frente a la tienda\").\nconst palabras = direccion.split(/[^0-9a-záéíóúñü]+/i).filter(Boolean).length;\nif (direccion.length < 6 || direccion.length > 150 || !/[a-záéíóúñü]/i.test(direccion)\n  || (!/\\d/.test(direccion) && palabras <= 3)) {\n  faltan.push('dirección exacta (calle o carrera con número, o una referencia para encontrar la casa, y el barrio)');\n}\nif (!/^(3\\d{9}|60\\d{8})$/.test(telefono)) faltan.push('teléfono de 10 dígitos (celular 3XX o fijo 60X)');\nif (!pago) faltan.push('medio de pago (efectivo o QR)');\nif (nota.length > 200) faltan.push('nota (máximo 200 caracteres)');\nif (faltan.length) return malo('datos_invalidos', `Falta o no es válido: ${faltan.join(', ')}.`, { faltan });\n\n// Código del pedido: 5 candidatos sin las letras que se confunden (igual que en el pedido de la web).\nconst ALFABETO = 'ACDEFGHJKMNPQRTUVWXY34679';\nconst azar = (n) => {\n  if (globalThis.crypto?.getRandomValues) { const a = new Uint32Array(1); globalThis.crypto.getRandomValues(a); return a[0] % n; }\n  return Math.floor(Math.random() * n);\n};\nconst candidatos = new Set();\nwhile (candidatos.size < 5) candidatos.add(Array.from({ length: 4 }, () => ALFABETO[azar(ALFABETO.length)]).join(''));\nconst lista = [...candidatos];\nconst ids = [...new Set(limpios.map((l) => l.plato_id))];\nreturn [{ json: {\n  ...base,\n  datos: { cliente, direccion, telefono, pago, nota },\n  candidatos: lista,\n  clave: `domicilio:${canal}:${chat}`,\n  // Seguro: canal sale de una lista, chat y los ids pasaron su patrón y los candidatos salen del alfabeto.\n  // Una consulta trae los pedidos abiertos con algún candidato y los domicilios de este chat de la última hora.\n  formula_revisar: `OR(AND(OR(${lista.map((c) => `{Código}='${c}'`).join(',')}),NOT({Estado}='entregado'),NOT({Estado}='cancelado')),AND({Tipo}='domicilio',{Canal}='${canal}',{Chat}='${chat}',IS_AFTER({Creado},DATEADD(NOW(),-1,'hours'))))`,\n  formula_platos: `OR(${ids.map((id) => `RECORD_ID()='${id}'`).join(',')})`,\n} }];"
+        "jsCode": "// Revisa lo que llega (de la IA o de las pruebas). Nunca se confía en precios: solo ids de plato, cantidades y notas.\nconst ent = $input.first().json;\nconst LIMITES = { lineas: 20, cantidad: 20, unidades: 100, notas: 120 }; // iguales al menú web y a \"Validar pedido\"\nconst COSTO_DOMICILIO = 3000; // el mismo de \"Configuración\" en Wings · Domicilios (agente IA): si cambia, cambiar los dos\nconst ID_PLATO = /^rec[A-Za-z0-9]{14}$/;\nconst malo = (error, mensaje, extra = {}) => [{ json: { valido: false, error, mensaje, ...extra } }];\nconst limpiar = (t) => String(t ?? '').replace(/[\\u0000-\\u001F\\u007F]/g, ' ').replace(/\\s+/g, ' ').trim();\n\nconst accion = String(ent.accion ?? '');\nif (!['cotizar', 'guardar'].includes(accion)) return malo('entrada_invalida', 'La acción debe ser cotizar o guardar.');\nconst canal = String(ent.canal ?? '');\nif (!['telegram', 'whatsapp', 'prueba'].includes(canal)) return malo('entrada_invalida', 'Canal no válido.');\nconst chat = String(ent.chat ?? '');\nif (!/^[A-Za-z0-9_-]{1,64}$/.test(chat)) return malo('entrada_invalida', 'Chat no válido.');\n\n// La IA a veces manda la lista como texto JSON o envuelta en { items: [...] }.\nlet items = ent.items;\nif (typeof items === 'string') { try { items = JSON.parse(items); } catch { items = null; } }\nif (items && !Array.isArray(items) && Array.isArray(items.items)) items = items.items;\nif (!Array.isArray(items) || !items.length) return malo('pedido_vacio', 'El pedido no tiene platos.');\nif (items.length > LIMITES.lineas) return malo('pedido_invalido', `Máximo ${LIMITES.lineas} platos distintos por pedido.`);\n\nconst limpios = [];\nfor (const it of items) {\n  if (!it || typeof it !== 'object') return malo('pedido_invalido', 'Hay un plato que no entiendo.');\n  const plato_id = String(it.plato_id ?? '');\n  if (!ID_PLATO.test(plato_id)) return malo('pedido_invalido', 'Hay un plato que no está en la carta: usa el id que trae la carta.');\n  const cantidad = Number(it.cantidad);\n  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > LIMITES.cantidad) {\n    return malo('pedido_invalido', `La cantidad de cada plato debe ser de 1 a ${LIMITES.cantidad}.`);\n  }\n  const notas = limpiar(it.notas);\n  if (notas.length > LIMITES.notas) return malo('pedido_invalido', `Las notas de cada plato pueden tener máximo ${LIMITES.notas} caracteres.`);\n  limpios.push({ plato_id, cantidad, notas });\n}\nif (limpios.reduce((s, l) => s + l.cantidad, 0) > LIMITES.unidades) {\n  return malo('pedido_invalido', `Máximo ${LIMITES.unidades} unidades por pedido. Para pedidos grandes, que hable con el restaurante.`);\n}\n\nconst base = { valido: true, accion, canal, chat, items: limpios, costo_domicilio: COSTO_DOMICILIO };\nif (accion === 'cotizar') return [{ json: base }];\n\n// Fuera de horario no se guardan pedidos (decisión de Mai, 11-nov-2026). Cotizar sí se puede.\n// En el canal prueba la regla solo aplica si la prueba manda su propia hora (hora_prueba, de 0 a 23).\nconst ABRE = 10; // 10:00 a.m.\nconst CIERRA = 23; // 11:00 p.m. Los mismos de \"Configuración\" en Wings · Domicilios (agente IA): si cambian, cambiar los dos\nconst horaPrueba = canal === 'prueba' ? String(ent.hora_prueba ?? '').trim() : '';\nif (canal !== 'prueba' || horaPrueba !== '') {\n  const hora = horaPrueba !== '' ? Number(horaPrueba) : DateTime.now().setZone('America/Bogota').hour;\n  if (!(hora >= ABRE && hora < CIERRA)) {\n    return malo('cerrado', 'El restaurante está cerrado: atiende todos los días de 10:00 a.m. a 11:00 p.m. El pedido NO quedó guardado. Dile al cliente que escriba cuando abran para tomarle el pedido.');\n  }\n}\n\n// Guardar: los datos de entrega.\nconst cliente = limpiar(ent.cliente);\nconst direccion = limpiar(ent.direccion);\n// Teléfono de Colombia: 10 dígitos (celular 3XX o fijo 60X). Si viene con +57 o 57 adelante, se quita.\nlet telefono = String(ent.telefono ?? '').replace(/\\D/g, '');\nif (telefono.length === 12 && telefono.startsWith('57')) telefono = telefono.slice(2);\nconst p = limpiar(ent.pago).toLowerCase();\nconst pago = p.includes('efectivo') ? 'efectivo' : /\\bqr\\b/.test(p) ? 'QR' : '';\nconst nota = limpiar(ent.nota);\nconst faltan = [];\nif (!/[a-záéíóúñü]{2,}/i.test(cliente) || cliente.length > 60) faltan.push('nombre');\n// Solo el barrio (\"Barrio obrero\") no sirve para encontrar la casa: sin ningún número, la dirección necesita\n// más de 3 palabras (una referencia, por ejemplo \"barrio Obrero, frente a la tienda\").\nconst palabras = direccion.split(/[^0-9a-záéíóúñü]+/i).filter(Boolean).length;\nif (direccion.length < 6 || direccion.length > 150 || !/[a-záéíóúñü]/i.test(direccion)\n  || (!/\\d/.test(direccion) && palabras <= 3)) {\n  faltan.push('dirección exacta (calle o carrera con número, o una referencia para encontrar la casa, y el barrio)');\n}\nif (!/^(3\\d{9}|60\\d{8})$/.test(telefono)) faltan.push('teléfono de 10 dígitos (celular 3XX o fijo 60X)');\nif (!pago) faltan.push('medio de pago (efectivo o QR)');\nif (nota.length > 200) faltan.push('nota (máximo 200 caracteres)');\nif (faltan.length) return malo('datos_invalidos', `Falta o no es válido: ${faltan.join(', ')}.`, { faltan });\n\n// Código del pedido: 5 candidatos sin las letras que se confunden (igual que en el pedido de la web).\nconst ALFABETO = 'ACDEFGHJKMNPQRTUVWXY34679';\nconst azar = (n) => {\n  if (globalThis.crypto?.getRandomValues) { const a = new Uint32Array(1); globalThis.crypto.getRandomValues(a); return a[0] % n; }\n  return Math.floor(Math.random() * n);\n};\nconst candidatos = new Set();\nwhile (candidatos.size < 5) candidatos.add(Array.from({ length: 4 }, () => ALFABETO[azar(ALFABETO.length)]).join(''));\nconst lista = [...candidatos];\nconst ids = [...new Set(limpios.map((l) => l.plato_id))];\nreturn [{ json: {\n  ...base,\n  datos: { cliente, direccion, telefono, pago, nota },\n  candidatos: lista,\n  clave: `domicilio:${canal}:${chat}`,\n  // Seguro: canal sale de una lista, chat y los ids pasaron su patrón y los candidatos salen del alfabeto.\n  // Una consulta trae los pedidos abiertos con algún candidato y los domicilios de este chat de la última hora.\n  formula_revisar: `OR(AND(OR(${lista.map((c) => `{Código}='${c}'`).join(',')}),NOT({Estado}='entregado'),NOT({Estado}='cancelado')),AND({Tipo}='domicilio',{Canal}='${canal}',{Chat}='${chat}',IS_AFTER({Creado},DATEADD(NOW(),-1,'hours'))))`,\n  formula_platos: `OR(${ids.map((id) => `RECORD_ID()='${id}'`).join(',')})`,\n} }];"
       }
     },
     {
@@ -932,6 +937,94 @@
         },
         "options": {}
       }
+    },
+    {
+      "id": "a1f4c9d2-7b3e-4c58-9e61-0d2b5f8a7c11",
+      "name": "Avisar falla",
+      "notes": "Le cuenta la falla a Wings · Alertas (Telegram de Mai). Sin esperar: deja pasar los datos de Error tal cual, así la respuesta del flujo no cambia.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        3080,
+        320
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "hYCparGmivlIV4Fb",
+          "mode": "id",
+          "cachedResultName": "Wings · Alertas"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "flujo": "={{ $workflow.name }}",
+            "flujo_id": "={{ $workflow.id }}",
+            "donde": "={{ $prevNode.name }}",
+            "motivo": "={{ typeof $json.error === 'string' && $json.error.length > 12 ? $json.error : ($json.error?.message || $json.error?.description || $json.motivo || $json.detalle || $json.description || $json.carta || $json.mensaje || ($json.error ? JSON.stringify($json.error) : 'sin detalle')) }}",
+            "ejecucion": "={{ $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "flujo",
+              "displayName": "flujo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "flujo_id",
+              "displayName": "flujo_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "donde",
+              "displayName": "donde",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "ejecucion",
+              "displayName": "ejecucion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
     }
   ],
   "connections": {
@@ -1222,6 +1315,17 @@
         [
           {
             "node": "Guardado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error": {
+      "main": [
+        [
+          {
+            "node": "Avisar falla",
             "type": "main",
             "index": 0
           }

@@ -52,6 +52,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   Lo que sigue (fallas encontradas y fases 1 a 5) está en
   `C:\Users\MAICOL\.claude\plans\demo-wings-mejoras.md`. Decisión de Mai (11-nov): sin React; los
   efectos visuales se recrean en CSS y JS puro.
+- **Fase 1 de mejoras ("que nada falle en silencio"): hecha en n8n** el 11-nov-2026. Decisiones de
+  Mai: fuera de horario (10 a.m. a 11 p.m.) el bot de domicilios **no toma pedidos** (sí muestra la
+  carta y responde dudas); el **aviso de privacidad** sale al pedir los datos; **tope de 40
+  mensajes por hora** por chat al bot con IA.
+  - `Wings · Alertas` le escribe a Mai por Telegram cuando un flujo de Wings falla (probado: llegó
+    el aviso de un error atajado y el de un flujo que se cayó; la misma falla no se repite en 30 min).
+  - Probado sin celular: `test:domicilio` (horario) y pruebas locales del código (privacidad, tope).
+    Todas las pruebas automáticas pasan y no disparan alertas.
+  - **Falta que Mai lo vea en el celular**: escribirle a los dos bots (cambió el camino de los
+    mensajes en los dos), que salga el 🔒 al pedir los datos y qué responde el bot estando cerrado.
+  - No se hizo: la prueba automática de la conversación con IA (necesita una entrada de pruebas en
+    el flujo del bot y gasta IA; queda para la fase 2, cuando se cambie el bot).
 
 ## Qué es
 Sistema de pedidos por QR + WhatsApp para un restaurante de 3 pisos, cliente de Dominari
@@ -190,6 +202,15 @@ Un agente por flujo, cada uno con su propio contexto.
     Se envía en Markdown antiguo con `_ * [` y la comilla invertida escapados. Entrada "Avisar estado"
     `{ canal, chat, codigo, estado, direccion, pago, total }`: textos fijos para el cliente; la usa
     Cambiar estado. Solo texto: a fotos o audios responde que escriba.
+    Fase 1 (11-nov): "Contar mensajes" (Code con `$getWorkflowStaticData`) deja pasar 40 mensajes
+    por chat por hora (`tope_mensajes_hora` en la configuración); al pasarse responde un texto fijo
+    una vez por hora y lo demás no se responde (ni IA ni Telegram). Horario: `hora_abre` (10) y
+    `hora_cierra` (23) en la configuración; las instrucciones le dicen a la IA si está ABIERTO o
+    CERRADO y que cerrado no toma pedidos. Aviso de privacidad ("🔒 Tu nombre, dirección y teléfono
+    solo se usan para entregarte este pedido."): lo pega "Partir mensaje largo" al mensaje que pide
+    los datos (o al resumen, si el cliente los dio de una), una vez por chat cada 24 h; no depende
+    de la IA. "Avisar falla" → Wings · Alertas cuando falla la IA, Telegram rechaza la respuesta, no
+    se pudo leer la carta o no salió un aviso de estado.
   - `Wings · Domicilio (pedido)` `vIKKrDxHdc3hI9xa`: lo único que guarda domicilios.
     `{ accion: cotizar|guardar, canal, chat, items[{ plato_id, cantidad, notas }], cliente, direccion,
     telefono, pago: efectivo|QR, nota }` → `{ ok, resultado: cotizacion|ok|no_valido|ocupado|error,
@@ -201,7 +222,26 @@ Un agente por flujo, cada uno con su propio contexto.
     el mismo pedido en 2 min devuelve el que ya existe. "Validar": teléfono de 10 dígitos (celular
     3XX o fijo 60X; quita el +57) y dirección de 6 a 150 caracteres con número o, si no trae número,
     más de 3 palabras (una referencia). El costo del domicilio (3.000) está en "Validar" y en la
-    configuración del bot: cambiar los dos.
+    configuración del bot: cambiar los dos. Igual el horario (`ABRE` 10, `CIERRA` 23): fuera de
+    horario guardar responde `no_valido` con error `cerrado` (cotizar sí se puede). En el canal
+    prueba el horario solo aplica si llega `hora_prueba` (0 a 23), para que las pruebas corran a
+    cualquier hora.
+  - `Wings · Alertas` `hYCparGmivlIV4Fb`: le avisa a Mai por Telegram (chat `8017837007`) cuando
+    algo falla. Dos entradas: "Si un flujo falla" (Error Trigger: es el Error Workflow de todos los
+    flujos de Wings menos él mismo; se asigna con `updateSettings { errorWorkflow }` del MCP) y
+    "Avisar (otros flujos)" `{ flujo, flujo_id, donde, motivo, ejecucion }`, que llaman **sin
+    esperarlo** los nodos "Avisar falla" de los flujos que atajan el error y le responden algo al
+    cliente (un error atajado no dispara el Error Workflow). "Armar alerta" (Code): la misma falla
+    (flujo + nodo + inicio del motivo) no se repite antes de 30 min y el siguiente aviso dice
+    cuántas veces más pasó; agrega una pista en palabras sencillas (clave de Anthropic, Airtable,
+    red, cliente que bloqueó el bot). Sale por @Restaurante_practicabot y, si ese bot falla, por
+    @mesasdemowingsbot. Tienen "Avisar falla": Domicilios (agente IA), Domicilio (pedido), Telegram
+    (agente de mesas y envíos rechazados), Pedido (borrador), Llamado, Cambiar estado, Panel
+    (guardar), Menú (GET) y Pedido borrador (POST). Mesas, Recordar, Panel (API) y Pruebas del bot
+    solo tienen el Error Workflow.
+  - `Wings · Probar alerta` `a4OGlzQjQrd1B3qK`: de un solo uso (apagado). Falla a propósito para
+    comprobar las alertas: prenderlo, `POST http://localhost:5678/webhook/wings-probar-alerta-k4t9`
+    desde este PC y apagarlo.
   - Por los domicilios cambiaron: **Cambiar estado** (si el pedido es Tipo domicilio, el aviso lo
     manda Domicilios (agente IA) por "Avisar estado", no Mesas ni Wings · Telegram), **Llamado** (la
     cuenta solo suma `{Tipo}='mesa'`: el chat de una persona tiene el mismo número en los dos bots),
@@ -270,6 +310,14 @@ Un agente por flujo, cada uno con su propio contexto.
 - n8n, nodo Execute Workflow con "esperar al subflujo" apagado: deja pasar sus propios datos de
   entrada tal cual (lo dice el código del nodo). Sirve para meter una tarea de lado (la copia del
   panel) en medio de un flujo sin cambiar lo que reciben los nodos siguientes.
+- n8n, subflujos: lo que devuelve un subflujo es la salida del **último nodo que corrió**. Para
+  meter un aviso de lado sin cambiar la respuesta: en serie con un Execute Workflow sin esperar (deja
+  pasar los datos), o un IF cuyas dos salidas vuelven a juntarse en el nodo final. Nunca una rama
+  suelta al lado del nodo final (según la posición en el lienzo puede quedar de última).
+- n8n, `$getWorkflowStaticData`: también persiste cuando el flujo corre como subflujo o como Error
+  Workflow (comprobado el 11-nov con el freno de Wings · Alertas). Sigue sin resistir concurrencia.
+- Las alertas: un error atajado con `continueErrorOutput` o "continuar si falla" **no** dispara el
+  Error Workflow. Si un flujo nuevo ataja errores, hay que ponerle su "Avisar falla".
 - Candados con clave por estado: si un estado puede repetirse antes de que venza el candado (60 s),
   la clave debe llevar algo que cambie en cada paso. Con Deshacer, `estado:<id>:nuevo` se repetía y
   el siguiente botón daba "ocupado"; ahora la clave lleva la hora de "Actualizado".
@@ -296,10 +344,9 @@ Un agente por flujo, cada uno con su propio contexto.
 - Costo mensual en producción: servidor para n8n y plan de Airtable (el gratis no alcanza), o cambiar de base; hosting de la página sin el sello de Netlify.
 - Propuesta, precio y mensualidad para el cliente.
 - Recetas con cantidades (solo fase de inventario).
-- Domicilios (detalle en `demo-wings-mejoras.md`): nadie se entera si un flujo falla (el 9-nov la
-  clave de Anthropic dejó de servir y el bot solo decía "tuve un problema técnico"); el bot toma
-  pedidos a cualquier hora; no hay tope de mensajes por chat (cada mensaje a la IA cuesta); el
-  cliente no puede preguntar por el estado de su pedido; falta el aviso de privacidad.
+- Domicilios (detalle en `demo-wings-mejoras.md`, fases 2 a 5): el cliente no puede preguntar por
+  el estado de su pedido ni cancelarlo desde el chat; no hay prueba automática de la conversación
+  con IA; la IA a veces suelta la nota de un plato entre la cotización y el guardado.
 - Para producción: proveedor/conexión de WhatsApp; contadores contra abusos que resistan concurrencia; limpieza semanal (borradores de más de 1 día →
   "cancelado", sesiones y candados de más de 30 días; quitada de la demo el 8-nov); dudas en texto
   libre con IA (diseño en el plan de la pieza B, quitada de la demo el 8-nov); QR de todas las mesas; no exponer en la página el dominio ngrok que comparten los otros flujos de Mai.

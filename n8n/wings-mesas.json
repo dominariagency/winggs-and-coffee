@@ -3,7 +3,8 @@
   "settings": {
     "timezone": "America/Bogota",
     "executionOrder": "v1",
-    "callerPolicy": "workflowsFromSameOwner"
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "hYCparGmivlIV4Fb"
   },
   "nodes": [
     {

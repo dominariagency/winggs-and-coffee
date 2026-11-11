@@ -1,0 +1,189 @@
+{
+  "name": "Wings · Alertas",
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "id": "3f0e7a52-6f0b-4b62-9a54-1c1d7f2a9b01",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -360
+      ],
+      "parameters": {
+        "width": 760,
+        "height": 300,
+        "content": "## Wings · Alertas\nLe avisa a Mai por Telegram cuando algo falla en Demo Wings. **Tiene efecto: manda un mensaje.**\n\n- **Si un flujo falla**: llega solo cuando un flujo de Wings se cae (hay que elegir este flujo en Ajustes → Error Workflow de cada flujo).\n- **Avisar (otros flujos)**: lo llaman, sin esperarlo, los flujos que atajan el error y le responden algo al cliente. Entra `flujo`, `flujo_id`, `donde`, `motivo`, `ejecucion`.\n- La misma falla no se repite antes de 30 min (el siguiente aviso dice cuántas veces más pasó).\n- Sale por @Restaurante_practicabot; si ese bot falla, por @mesasdemowingsbot. Este flujo NO tiene Error Workflow (para que no se llame a sí mismo)."
+      }
+    },
+    {
+      "id": "3f0e7a52-6f0b-4b62-9a54-1c1d7f2a9b02",
+      "name": "Si un flujo falla",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3f0e7a52-6f0b-4b62-9a54-1c1d7f2a9b03",
+      "name": "Avisar (otros flujos)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "flujo",
+              "type": "string"
+            },
+            {
+              "name": "flujo_id",
+              "type": "string"
+            },
+            {
+              "name": "donde",
+              "type": "string"
+            },
+            {
+              "name": "motivo",
+              "type": "string"
+            },
+            {
+              "name": "ejecucion",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "3f0e7a52-6f0b-4b62-9a54-1c1d7f2a9b04",
+      "name": "Armar alerta",
+      "notes": "Why Code: IF + Edit Fields considerados — el freno de 30 min necesita memoria entre ejecuciones ($getWorkflowStaticData) y las dos entradas traen formas distintas. Si la falla está repetida no devuelve nada y el flujo termina ahí.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Arma el aviso de una falla para el Telegram de Mai. Llega de dos formas:\n// - \"Si un flujo falla\" (Error Trigger): un flujo de Wings se cayó con un error que nadie atajó.\n// - \"Avisar (otros flujos)\": un flujo atajó el error (le respondió algo al cliente) y lo cuenta aquí.\nconst e = $input.first().json;\nconst CHAT = '8017837007'; // chat de Mai (es el mismo con los dos bots)\nconst SILENCIO_MIN = 30; // la misma falla no se vuelve a avisar antes de 30 minutos\nconst texto = (v) => (v === undefined || v === null ? '' : typeof v === 'string' ? v : JSON.stringify(v));\nconst limpio = (v, max) => texto(v).split(/\\s+/).join(' ').trim().slice(0, max);\n\nlet flujo, flujoId, donde, motivo, ejecucion;\nif (e.workflow || e.execution || e.trigger) {\n  const err = e.execution?.error ?? e.trigger?.error ?? {};\n  flujo = e.workflow?.name;\n  flujoId = e.workflow?.id;\n  donde = e.execution?.lastNodeExecuted ?? err.node?.name ?? (e.trigger ? 'el disparador' : '');\n  motivo = [err.message, err.description].map(texto).filter(Boolean).join(' · ');\n  ejecucion = e.execution?.id;\n} else {\n  flujo = e.flujo;\n  flujoId = e.flujo_id;\n  donde = e.donde;\n  motivo = e.motivo;\n  ejecucion = e.ejecucion;\n}\nflujo = limpio(flujo, 80) || 'flujo sin nombre';\nflujoId = limpio(flujoId, 30);\ndonde = limpio(donde, 80);\nif (/^(error|resultado error)$/i.test(donde)) donde = ''; // el nodo que junta los errores no dice nada: se omite\nmotivo = limpio(motivo, 500) || 'sin detalle';\nejecucion = limpio(ejecucion, 20);\n\n// Freno: si la misma falla se repite (por ejemplo, la clave de la IA dañada y varios clientes escribiendo),\n// llega un solo aviso cada 30 minutos, y el siguiente dice cuántas veces más pasó.\nconst memoria = $getWorkflowStaticData('global');\nconst ahora = Date.now();\nconst alertas = {};\nfor (const [k, v] of Object.entries(memoria.alertas || {})) {\n  if (v && ahora - v.ultima < 24 * 3600 * 1000) alertas[k] = v;\n}\nconst clave = [flujo, donde, motivo.slice(0, 60)].join('|');\nconst previa = alertas[clave];\nif (previa && ahora - previa.ultima < SILENCIO_MIN * 60 * 1000) {\n  alertas[clave] = { ultima: previa.ultima, callados: (previa.callados || 0) + 1 };\n  memoria.alertas = alertas;\n  return [];\n}\nconst callados = previa?.callados || 0;\nalertas[clave] = { ultima: ahora, callados: 0 };\nmemoria.alertas = alertas;\n\n// Una pista en palabras sencillas para las fallas más comunes.\nconst PISTAS = [\n  [/invalid x-api-key|authentication_error|unauthorized|401/i, 'La clave de la IA (Anthropic) no sirve. Cámbiala en n8n: Credenciales → Anthropic.'],\n  [/credit balance|billing|insufficient/i, 'La cuenta de Anthropic se quedó sin saldo.'],\n  [/overloaded|rate.?limit|too many requests|429|529/i, 'El servicio está saturado. Casi siempre pasa solo; si sigue, hay que revisar.'],\n  [/bot was blocked|chat not found|user is deactivated|bot can.t initiate/i, 'No se le pudo escribir al cliente: bloqueó el bot o borró el chat.'],\n  [/forbidden|check your credentials/i, 'Un servicio (Airtable o Telegram) rechazó el permiso o no encontró lo que se pidió. Si se repite, revisa esa credencial en n8n.'],\n  [/can.t parse entities|message is too long|bad request/i, 'Telegram rechazó un mensaje del bot (un símbolo raro o un texto muy largo).'],\n  [/airtable|billing_limit|invalid_permissions|not_found/i, 'Airtable no respondió bien. Revisa si llegó al límite de llamadas del mes.'],\n  [/econnrefused|etimedout|enotfound|econnreset|socket hang up|timeout/i, 'Problema de red: revisa el internet del PC.'],\n  [/no pude cargar la carta/i, 'El bot no pudo leer el menú. Revisa el flujo Wings · Menú (GET) y Airtable.'],\n];\nconst pista = (PISTAS.find(([patron]) => patron.test(motivo)) || [])[1] || '';\nconst hora = DateTime.now().setZone('America/Bogota').toFormat('h:mm a');\nconst html = (t) => t.split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;');\nconst lineas = [\n  ['🚨 ', 'Falla en Demo Wings', ''],\n  ['Flujo: ', '', flujo],\n  donde ? ['Dónde: ', '', donde] : null,\n  ['Motivo: ', '', motivo],\n  pista ? ['💡 ', '', pista] : null,\n  callados ? ['🔁 ', '', `Pasó ${callados} ${callados === 1 ? 'vez' : 'veces'} más desde el último aviso.`] : null,\n  ['🕐 ', '', hora + (ejecucion ? ` · ejecución ${ejecucion}` : '')],\n].filter(Boolean);\nreturn [{ json: {\n  chat: CHAT,\n  html: lineas.map(([etiqueta, titulo, valor]) => (titulo ? `${etiqueta}<b>${html(titulo)}</b>` : `<b>${html(etiqueta)}</b>${html(valor)}`)).join('\\n'),\n  plano: lineas.map(([etiqueta, titulo, valor]) => etiqueta + titulo + valor).join('\\n'),\n  flujo, donde, motivo, ejecucion, flujo_id: flujoId,\n} }];\n"
+      }
+    },
+    {
+      "id": "3f0e7a52-6f0b-4b62-9a54-1c1d7f2a9b05",
+      "name": "Avisar a Mai",
+      "webhookId": "46c51eca-35d4-4a0c-95ef-29482b5083ca",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ $json.html }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "KWB0Nr8TJmWSqi5g",
+          "name": "Restaurante_demo"
+        }
+      }
+    },
+    {
+      "id": "3f0e7a52-6f0b-4b62-9a54-1c1d7f2a9b06",
+      "name": "Avisar por el otro bot",
+      "webhookId": "85a7e431-70f8-4aa0-bc4d-49d79bac99ca",
+      "notes": "Solo si el bot de domicilios no pudo mandar el aviso. Si este también falla, la ejecución queda en rojo en n8n.",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        200
+      ],
+      "parameters": {
+        "chatId": "={{ $('Armar alerta').first().json.chat }}",
+        "text": "={{ $('Armar alerta').first().json.html }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "deD3eCWZQsAeJ0p5",
+          "name": "Telegram mesasdemowings"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Si un flujo falla": {
+      "main": [
+        [
+          {
+            "node": "Armar alerta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar (otros flujos)": {
+      "main": [
+        [
+          {
+            "node": "Armar alerta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar alerta": {
+      "main": [
+        [
+          {
+            "node": "Avisar a Mai",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar a Mai": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Avisar por el otro bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

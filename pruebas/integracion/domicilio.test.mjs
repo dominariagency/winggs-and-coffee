@@ -163,6 +163,30 @@ test('guardar: pide la dirección exacta (no solo el barrio) y un teléfono de 1
   }
 });
 
+// Decisión de Mai (11-nov): fuera de horario (10 a.m. a 11 p.m.) el bot no toma pedidos. En el canal prueba
+// el horario solo aplica si se manda hora_prueba, para que las demás pruebas corran a cualquier hora. No gasta Airtable.
+test('guardar: fuera de horario responde "cerrado" y no guarda; cotizar sí se puede', async () => {
+  const [a] = platos;
+  const pedido = {
+    items: [{ plato_id: a.id, cantidad: 1 }], cliente: 'Prueba Domicilio', pago: 'efectivo',
+    direccion: 'Cra. 5 # 4-87, barrio Centro', telefono: '3130000000',
+  };
+  for (const hora of ['0', '3', '9', '23']) {
+    const r = await domicilio(chatNuevo('hora'), 'guardar', { ...pedido, hora_prueba: hora });
+    assert.equal(r.ok, false, `a las ${hora}: ${JSON.stringify(r)}`);
+    assert.equal(r.error, 'cerrado', `a las ${hora}: ${JSON.stringify(r)}`);
+    assert.match(r.mensaje, /cerrado.*10:00 a\.m\..*11:00 p\.m\./);
+    assert.ok(!r.codigo, 'no debe traer código');
+  }
+  // Abierto (10 y 22): pasa el horario y lo frena el teléfono malo, así no se guarda nada.
+  for (const hora of ['10', '22']) {
+    const r = await domicilio(chatNuevo('hora'), 'guardar', { ...pedido, telefono: '123', hora_prueba: hora });
+    assert.equal(r.error, 'datos_invalidos', `a las ${hora}: ${JSON.stringify(r)}`);
+  }
+  const cot = await domicilio(chatNuevo('hora'), 'cotizar', { items: pedido.items, hora_prueba: '3' });
+  assert.equal(cot.ok, true, JSON.stringify(cot));
+});
+
 test('guardar: entra directo como "nuevo" con precios de Airtable; doble toque y repetido no crean otro', async () => {
   const chat = chatNuevo('guarda');
   const [a, b] = platos;

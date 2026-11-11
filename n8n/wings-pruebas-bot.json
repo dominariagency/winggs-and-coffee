@@ -2,7 +2,8 @@
   "name": "Wings · Pruebas del bot",
   "settings": {
     "timezone": "America/Bogota",
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "hYCparGmivlIV4Fb"
   },
   "nodes": [
     {
@@ -461,7 +462,8 @@
             "direccion": "={{ $json.body.direccion ?? '' }}",
             "telefono": "={{ $json.body.telefono ?? '' }}",
             "pago": "={{ $json.body.pago ?? '' }}",
-            "nota": "={{ $json.body.nota ?? '' }}"
+            "nota": "={{ $json.body.nota ?? '' }}",
+            "hora_prueba": "={{ String($json.body.hora_prueba ?? '') }}"
           },
           "matchingColumns": [],
           "schema": [

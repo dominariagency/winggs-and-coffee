@@ -56,6 +56,22 @@ El bot de domicilios usa las credenciales "Restaurante_demo" (Telegram) y "Anthr
 "Configuracion del restaurante" están los datos del local, el link de la carta y el chat de Telegram
 al que llegan los avisos (no son claves).
 
+Alertas (fase 1 de mejoras), exportado el 11-nov-2026:
+
+| Archivo | Flujo en n8n | Id | Entrada |
+|---|---|---|---|
+| `wings-alertas.json` | Wings · Alertas | `hYCparGmivlIV4Fb` | Error Trigger + "Avisar (otros flujos)" |
+
+Con las alertas se volvieron a exportar **todos** los demás flujos (también Menú y Pedido borrador,
+que ahora quedan con el mismo formato de los otros):
+- Todos tienen a Wings · Alertas como Error Workflow (`settings.errorWorkflow`).
+- Los que atajan errores tienen un nodo "Avisar falla" que llama a Wings · Alertas sin esperarlo.
+- El bot de domicilios: tope de 40 mensajes por hora, horario y aviso de privacidad.
+- Domicilio (pedido): fuera de horario no guarda (`cerrado`) y acepta `hora_prueba` en el canal prueba.
+
+Wings · Alertas manda los avisos al chat de Telegram de Mai (está en el nodo "Armar alerta") con la
+credencial "Restaurante_demo" y, si falla, con "Telegram mesasdemowings".
+
 Al importarlos en otra instancia, los subflujos cambian de id. Hay que volver a elegir el flujo en
 cada nodo "Execute Workflow":
 - Mesas, Pedido, Recordar, Llamado, Cambiar estado y Telegram.
@@ -63,6 +79,7 @@ cada nodo "Execute Workflow":
 - Cambiar estado dentro de Panel (API).
 - Domicilio (pedido), que lo usan las dos herramientas del bot de domicilios y Pruebas del bot.
 - Domicilios (agente IA) dentro de Cambiar estado.
+- Alertas en cada nodo "Avisar falla" y en Ajustes → Error Workflow de cada flujo.
 
 También hay que crear las Data Tables `wings_chats`, `wings_candados` y `wings_panel` (columnas en
 CLAUDE.md).
@@ -85,6 +102,10 @@ Si se cambia un flujo en n8n, volver a exportarlo aquí antes del commit. Cómo 
 dejar solo `name`, `settings`, `nodes` y `connections` (JSON con 2 espacios). Revisar antes que el
 flujo esté publicado (`versionId` igual a `activeVersionId`).
 
-`wings-menu.json` y `wings-pedido-borrador.json` se exportaron el 6-nov de otra forma. Al volver a
-exportarlos salen con otro orden de claves, pero el contenido es el mismo (revisado el 9-nov). No
-reescribirlos si no cambiaron.
+`wings-menu.json` y `wings-pedido-borrador.json` se exportaron el 6-nov de otra forma (otro orden de
+claves). Desde el 11-nov están exportados igual que los demás.
+
+Otros flujos de un solo uso que no se exportan: `Wings · Setup 6 · Campos de domicilio`
+(`aKBHPtjyYvNdNSLW`, pieza D) y `Wings · Probar alerta` (`a4OGlzQjQrd1B3qK`: falla a propósito para
+comprobar que llegan las alertas; prenderlo, `POST http://localhost:5678/webhook/wings-probar-alerta-k4t9`
+desde este PC y apagarlo).

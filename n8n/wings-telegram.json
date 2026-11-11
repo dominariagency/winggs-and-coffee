@@ -3,7 +3,8 @@
   "settings": {
     "timezone": "America/Bogota",
     "executionOrder": "v1",
-    "callerPolicy": "workflowsFromSameOwner"
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "hYCparGmivlIV4Fb"
   },
   "nodes": [
     {
@@ -904,6 +905,217 @@
           "name": "Telegram mesasdemowings"
         }
       }
+    },
+    {
+      "id": "c9f2e7d0-5b16-4ed0-a649-8f0d3b6c5e91",
+      "name": "Avisar falla",
+      "notes": "El agente de mesas falló (al cliente le llega 'tuve un problema técnico'): se le cuenta a Wings · Alertas (Telegram de Mai), sin esperarlo.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        1540,
+        -560
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "hYCparGmivlIV4Fb",
+          "mode": "id",
+          "cachedResultName": "Wings · Alertas"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "flujo": "={{ $workflow.name }}",
+            "flujo_id": "={{ $workflow.id }}",
+            "donde": "={{ $prevNode.name }}",
+            "motivo": "={{ typeof $json.error === 'string' && $json.error.length > 12 ? $json.error : ($json.error?.message || $json.error?.description || $json.motivo || $json.detalle || $json.description || $json.carta || $json.mensaje || ($json.error ? JSON.stringify($json.error) : 'sin detalle')) }}",
+            "ejecucion": "={{ $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "flujo",
+              "displayName": "flujo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "flujo_id",
+              "displayName": "flujo_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "donde",
+              "displayName": "donde",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "ejecucion",
+              "displayName": "ejecucion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "c9f2e7d0-5b16-4ed0-a649-8f0d3b6c5e92",
+      "name": "¿Telegram rechazó el envío?",
+      "notes": "Los envíos tienen 'continuar si falla': si Telegram rechaza el mensaje, la respuesta no trae ok. Las dos salidas vuelven a Una por una, para que el bucle siga igual.",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2680,
+        60
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c9f2e7d0-5b16-4ed0-a649-8f0d3b6c5e9a",
+              "leftValue": "={{ $json.ok !== true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c9f2e7d0-5b16-4ed0-a649-8f0d3b6c5e93",
+      "name": "Avisar falla del envío",
+      "notes": "Un mensaje del bot de mesas no le llegó al cliente: se le cuenta a Wings · Alertas. Sin esperar: deja pasar la respuesta de Telegram tal cual hacia Una por una.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        2900,
+        -40
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "hYCparGmivlIV4Fb",
+          "mode": "id",
+          "cachedResultName": "Wings · Alertas"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "flujo": "={{ $workflow.name }}",
+            "flujo_id": "={{ $workflow.id }}",
+            "donde": "Un envío a Telegram (bot de mesas)",
+            "motivo": "={{ typeof $json.error === 'string' && $json.error.length > 12 ? $json.error : ($json.error?.message || $json.error?.description || $json.description || ($json.error ? JSON.stringify($json.error) : 'Telegram no confirmó el envío')) }}",
+            "ejecucion": "={{ $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "flujo",
+              "displayName": "flujo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "flujo_id",
+              "displayName": "flujo_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "donde",
+              "displayName": "donde",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "ejecucion",
+              "displayName": "ejecucion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
     }
   ],
   "connections": {
@@ -990,6 +1202,11 @@
             "node": "Responder si falla",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Avisar falla",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -1071,50 +1288,6 @@
         ]
       ]
     },
-    "Enviar sin botones": {
-      "main": [
-        [
-          {
-            "node": "Una por una",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Enviar con 1 botón": {
-      "main": [
-        [
-          {
-            "node": "Una por una",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Enviar con 2 botones": {
-      "main": [
-        [
-          {
-            "node": "Una por una",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Enviar con 3 botones": {
-      "main": [
-        [
-          {
-            "node": "Una por una",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "¿Es /recepcion?": {
       "main": [
         [
@@ -1161,6 +1334,79 @@
         [
           {
             "node": "Agente de mesas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar sin botones": {
+      "main": [
+        [
+          {
+            "node": "¿Telegram rechazó el envío?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar con 1 botón": {
+      "main": [
+        [
+          {
+            "node": "¿Telegram rechazó el envío?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar con 2 botones": {
+      "main": [
+        [
+          {
+            "node": "¿Telegram rechazó el envío?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar con 3 botones": {
+      "main": [
+        [
+          {
+            "node": "¿Telegram rechazó el envío?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Telegram rechazó el envío?": {
+      "main": [
+        [
+          {
+            "node": "Avisar falla del envío",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Una por una",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar falla del envío": {
+      "main": [
+        [
+          {
+            "node": "Una por una",
             "type": "main",
             "index": 0
           }
