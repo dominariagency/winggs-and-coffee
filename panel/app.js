@@ -17,6 +17,8 @@ import {
   iconoLlamado,
   esDomicilio,
   tituloPedido,
+  etiquetaCerrado,
+  canceladosPorElCliente,
   botonesDe,
   nombreEstado,
   formatoTelefono,
@@ -68,12 +70,12 @@ function h(etiqueta, props = {}, ...hijos) {
 }
 
 let temporizadorToast;
-function avisar(texto) {
+function avisar(texto, ms = 4000) {
   const toast = $('toast');
   toast.textContent = texto;
   toast.hidden = false;
   clearTimeout(temporizadorToast);
-  temporizadorToast = setTimeout(() => { toast.hidden = true; }, 4000);
+  temporizadorToast = setTimeout(() => { toast.hidden = true; }, ms);
 }
 
 const hora = (d) => d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
@@ -162,11 +164,13 @@ function recibir(datos) {
     llamados: Array.isArray(datos.llamados) ? datos.llamados : [],
     cerrados: Array.isArray(datos.cerrados) ? datos.cerrados : [],
   };
-  const sonido = sonidoPorLlegada(estado.conocidos, panel);
+  const cancelados = estado.cargado ? canceladosPorElCliente(estado.panel, panel) : [];
+  const sonido = sonidoPorLlegada(estado.conocidos, panel) || (cancelados.length ? 'llamado' : null);
   estado.conocidos = new Set([...(estado.conocidos ?? []), ...idsParaSonar(panel)]);
   estado.panel = panel;
   estado.cargado = true;
   if (sonido) sonar(sonido);
+  if (cancelados.length) avisar(`❌ El cliente canceló ${cancelados.map((p) => `${tituloPedido(p)} ${p.codigo}`).join(', ')}. No lo preparen.`, 15000);
   pintar();
 }
 
@@ -375,7 +379,7 @@ function pintarCerrados(ahora) {
   $('cerrados-titulo').textContent = `Entregados y cancelados (últimas 4 h) · ${cerrados.length}`;
   $('cerrados-lista').replaceChildren(...(cerrados.length ? cerrados.map((p) => h('li', { class: `cerrados__fila cerrados__fila--${colorDeEstado(p.estado)}` },
     h('strong', {}, `${tituloPedido(p)} · ${p.codigo}`),
-    h('span', { class: 'chip' }, p.estado === 'cancelado' ? '✖ Cancelado' : '✅ Entregado'),
+    h('span', { class: 'chip' }, etiquetaCerrado(p)),
     h('span', {}, textoEspera(minutosDesde(p.cambio || p.llego, ahora))),
     h('span', {}, formatoPesos(p.detalle?.total)))) : [h('li', { class: 'cerrados__vacia' }, 'Todavía nada.')]));
 }

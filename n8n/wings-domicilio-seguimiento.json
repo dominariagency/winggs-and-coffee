@@ -1,0 +1,521 @@
+{
+  "name": "Wings · Domicilio (seguimiento)",
+  "settings": {
+    "errorWorkflow": "hYCparGmivlIV4Fb",
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "id": "113e457a-e383-42f1-b157-bb59a3a10575",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -340
+      ],
+      "parameters": {
+        "width": 760,
+        "height": 220,
+        "content": "## Wings · Domicilio (seguimiento)\nLo usa el bot de domicilios para que el cliente pregunte por su pedido o lo cancele desde el chat.\n\n- Entra `{ accion: estado | cancelar, canal, chat, codigo }`.\n- **estado**: lee la copia del panel (`wings_panel`), no gasta Airtable. Solo ve los domicilios de ese chat (12 h).\n- **cancelar**: solo si el pedido sigue en **nuevo**; llama a *Wings · Cambiar estado* con `origen: cliente` (2 llamadas de Airtable). En el panel queda cancelado con la nota \"Cancelado por el cliente desde el chat\"."
+      }
+    },
+    {
+      "id": "40d20ad4-28af-40df-bd76-54932c6d9224",
+      "name": "Al ser llamado",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "accion",
+              "type": "string"
+            },
+            {
+              "name": "canal",
+              "type": "string"
+            },
+            {
+              "name": "chat",
+              "type": "string"
+            },
+            {
+              "name": "codigo",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "51717e54-20c2-4591-85ab-25efca3a0780",
+      "name": "Leer copia",
+      "notes": "Los pedidos de ese canal de las últimas 12 horas, de la copia del panel. Si no hay ninguno igual sigue (sale un elemento vacío).",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "UYLwIZV5MkimuJSG",
+          "cachedResultName": "wings_panel"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "tipo",
+              "condition": "eq",
+              "keyValue": "pedido"
+            },
+            {
+              "keyName": "canal",
+              "condition": "eq",
+              "keyValue": "={{ $json.canal }}"
+            },
+            {
+              "keyName": "llego",
+              "condition": "gte",
+              "keyValue": "={{ $now.minus({ hours: 12 }).toISO() }}"
+            }
+          ]
+        },
+        "returnAll": true,
+        "orderBy": true,
+        "orderByColumn": "llego",
+        "orderByDirection": "DESC"
+      }
+    },
+    {
+      "id": "f8db851a-a23b-4b15-9538-a4bf04f06b8c",
+      "name": "Elegir pedido",
+      "notes": "Why Code: abre el detalle JSON de cada fila, se queda con los domicilios de este chat y decide qué responder; con nodos serían Filter + Sort + Limit + varios IF y Set.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: abre el detalle JSON de cada fila, se queda con los domicilios de este chat y decide qué responder\n// (varias reglas encadenadas); con nodos serían Filter + Sort + Limit + varios IF y Set.\n// No toca Airtable: lee la copia del panel (wings_panel). Solo ve los pedidos del chat que pregunta.\nconst ent = $('Al ser llamado').first().json;\nconst responder = (r) => [{ json: { siguiente: 'responder', ...r } }];\nconst accion = String(ent.accion ?? '');\nconst canal = String(ent.canal ?? '');\nconst chat = String(ent.chat ?? '');\nif (!['estado', 'cancelar'].includes(accion) || !['telegram', 'whatsapp', 'prueba'].includes(canal) || !/^[A-Za-z0-9_-]{1,64}$/.test(chat)) {\n  return responder({ ok: false, resultado: 'no_valido', error: 'entrada_invalida', mensaje: 'La acción debe ser estado o cancelar, con canal y chat válidos.' });\n}\nconst leer = (t) => { try { return JSON.parse(t || '{}') || {}; } catch { return {}; } };\nconst ahora = Date.now();\nconst ACTIVOS = ['nuevo', 'en preparación', 'en camino'];\nconst PARA_EL_CLIENTE = {\n  nuevo: 'recibido: el restaurante ya lo tiene y todavía no empieza a prepararlo',\n  'en preparación': 'en preparación',\n  'en camino': 'en camino: ya salió para la dirección del cliente',\n  entregado: 'entregado',\n  cancelado: 'cancelado',\n};\nconst mios = $input.all().map((i) => i.json)\n  .filter((f) => f && f.registro && f.tipo === 'pedido' && f.canal === canal)\n  .map((f) => ({ f, d: leer(f.detalle) }))\n  .filter((x) => x.d.tipo_pedido === 'domicilio' && String(x.d.chat ?? '') === chat)\n  .sort((a, b) => new Date(b.f.llego) - new Date(a.f.llego))\n  .map(({ f, d }) => ({\n    id: f.registro,\n    codigo: String(f.codigo || ''),\n    estado: String(f.estado || ''),\n    estado_para_el_cliente: PARA_EL_CLIENTE[f.estado] || String(f.estado || ''),\n    hace_minutos: Math.max(0, Math.round((ahora - new Date(f.llego).getTime()) / 60000)),\n    productos: (Array.isArray(d.lineas) ? d.lineas : []).map((l) => `${l.cantidad}× ${l.nombre}`).join(', '),\n    total: Number(d.total) || 0,\n    se_puede_cancelar: f.estado === 'nuevo',\n  }));\nconst publico = ({ id, ...resto }) => resto;\n\nif (accion === 'estado') {\n  const pedidos = mios.slice(0, 5).map(publico);\n  return responder({ ok: true, resultado: 'estado', pedidos,\n    mensaje: pedidos.length\n      ? 'Estos son los domicilios de este cliente en las últimas 12 horas, del más reciente al más viejo. Dile el estado del que pregunta (si no dice cuál, el más reciente), con su código, en una frase.'\n      : 'Este cliente no tiene domicilios en las últimas 12 horas. Si dice que sí pidió, dale el WhatsApp del restaurante.' });\n}\n\n// Cancelar: el del código que diga la IA o, si no dice, el único que esté activo.\nconst codigo = String(ent.codigo ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);\nconst activos = mios.filter((p) => ACTIVOS.includes(p.estado));\nlet pedido = null;\nif (codigo) {\n  pedido = mios.find((p) => p.codigo === codigo) || null;\n  if (!pedido) {\n    return responder({ ok: false, resultado: 'no_valido', error: 'sin_pedido',\n      mensaje: `Este cliente no tiene un domicilio con el código ${codigo} en las últimas 12 horas. No quedó nada cancelado.`,\n      pedidos: activos.map(publico) });\n  }\n} else if (activos.length === 1) {\n  [pedido] = activos;\n} else if (activos.length > 1) {\n  return responder({ ok: false, resultado: 'no_valido', error: 'varios',\n    mensaje: `Este cliente tiene varios domicilios activos (${activos.map((p) => p.codigo).join(', ')}). Pregúntale cuál quiere cancelar y vuelve a usar la herramienta con ese código.`,\n    pedidos: activos.map(publico) });\n} else {\n  return responder({ ok: false, resultado: 'no_valido', error: 'sin_pedido',\n    mensaje: 'Este cliente no tiene ningún domicilio activo para cancelar. No quedó nada cancelado.' });\n}\nif (pedido.estado === 'cancelado') {\n  return responder({ ok: true, resultado: 'cancelado', ya_estaba: true, codigo: pedido.codigo,\n    mensaje: `El pedido ${pedido.codigo} ya estaba cancelado.` });\n}\nif (pedido.estado !== 'nuevo') {\n  return responder({ ok: false, resultado: 'no_valido', error: 'no_cancelable', codigo: pedido.codigo, estado: pedido.estado,\n    mensaje: pedido.estado === 'entregado'\n      ? `El pedido ${pedido.codigo} ya fue entregado: no se puede cancelar.`\n      : `El pedido ${pedido.codigo} ya está ${pedido.estado}: no se puede cancelar desde el chat. NO quedó cancelado. Díselo al cliente y pásale el mensaje al restaurante.` });\n}\nreturn [{ json: { siguiente: 'cancelar', id: pedido.id, codigo: pedido.codigo } }];\n"
+      }
+    },
+    {
+      "id": "6b925980-5ea0-4db8-b903-4e8ad4438385",
+      "name": "¿Cancelar?",
+      "notes": "Si no hay que cancelar, la respuesta ya está lista (salida de abajo).",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "a4447b9e-4b9a-42a2-9747-4223f53ba2a3",
+              "leftValue": "={{ $json.siguiente }}",
+              "rightValue": "cancelar",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2471f5ae-336d-493a-94bc-f40b94413f1a",
+      "name": "Cancelar en Cambiar estado",
+      "notes": "Cambiar estado vuelve a leer el pedido en Airtable: solo cancela si de verdad sigue en nuevo. Con origen cliente no manda el aviso de \"cancelado por el restaurante\".",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueErrorOutput",
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "c4YvF8xjDgQX3BpH",
+          "mode": "id",
+          "cachedResultName": "Wings · Cambiar estado"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "pedido",
+            "id": "={{ $json.id }}",
+            "accion": "cancelar",
+            "origen": "cliente"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "accion",
+              "displayName": "accion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "origen",
+              "displayName": "origen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "27777765-d03c-420a-ba15-3a765bce0ce6",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ad9b4e47-8731-49c7-8c66-6ff4e2f43b18",
+              "name": "ok",
+              "value": "={{ ['ok', 'sin_cambio'].includes($json.resultado) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "971ffa88-95db-45b0-ae15-2e0935c6cd58",
+              "name": "resultado",
+              "value": "={{ ({ ok: 'cancelado', sin_cambio: 'cancelado', no_valido: 'no_valido', ocupado: 'ocupado' })[$json.resultado] ?? 'error' }}",
+              "type": "string"
+            },
+            {
+              "id": "57a21af6-ba77-43f5-a692-bce75e86f48f",
+              "name": "error",
+              "value": "={{ ({ ok: '', sin_cambio: '', no_valido: 'no_cancelable', ocupado: 'ocupado' })[$json.resultado] ?? 'tecnico' }}",
+              "type": "string"
+            },
+            {
+              "id": "72b891e5-3da9-4fb7-9867-9665b5c2f0f5",
+              "name": "codigo",
+              "value": "={{ $('Elegir pedido').first().json.codigo }}",
+              "type": "string"
+            },
+            {
+              "id": "17fb0800-b5e9-416d-9bf3-5be325d52758",
+              "name": "estado",
+              "value": "={{ $json.estado ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "12f3124b-bc06-4077-97f4-43dc88113994",
+              "name": "mensaje",
+              "value": "={{ ({ ok: 'El pedido ' + $('Elegir pedido').first().json.codigo + ' quedó cancelado. El restaurante ya lo ve cancelado en su pantalla.', sin_cambio: 'El pedido ' + $('Elegir pedido').first().json.codigo + ' ya estaba cancelado.', no_valido: 'El pedido ' + $('Elegir pedido').first().json.codigo + ' ya está ' + ($json.estado || 'en otro estado') + ': no se puede cancelar desde el chat. NO quedó cancelado. Díselo al cliente y pásale el mensaje al restaurante.', ocupado: 'El pedido se está actualizando en este momento. NO quedó cancelado: espera unos segundos y vuelve a intentarlo una vez.' })[$json.resultado] ?? 'Tuve un problema técnico y el pedido NO quedó cancelado. No digas que quedó: pásale el mensaje al restaurante.' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7feca77e-4e69-468f-a267-0fda3f9056d7",
+      "name": "Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "executeOnce": true,
+      "position": [
+        880,
+        220
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7a6cfe2b-f284-4357-8450-a51bad16849b",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "a6d881dc-1ad1-4563-b9aa-3046a22c28ae",
+              "name": "resultado",
+              "value": "error",
+              "type": "string"
+            },
+            {
+              "id": "913dfa74-c584-4560-8b86-4683bbb40d69",
+              "name": "error",
+              "value": "tecnico",
+              "type": "string"
+            },
+            {
+              "id": "df98cdfd-72ee-435d-b569-09ca30c5342b",
+              "name": "mensaje",
+              "value": "Tuve un problema técnico: no pude consultar ni cancelar el pedido. No digas que quedó hecho: dale al cliente el WhatsApp del restaurante.",
+              "type": "string"
+            },
+            {
+              "id": "69f8c551-f542-4f67-8a30-6c2c90e99b0d",
+              "name": "motivo",
+              "value": "={{ typeof $json.error === 'string' ? $json.error : ($json.error?.message || $json.message || '') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "379fdc7b-ab01-455c-8f5d-2da9bebacc96",
+      "name": "Avisar falla",
+      "notes": "Le cuenta la falla a Wings · Alertas (Telegram de Mai). Sin esperar: deja pasar los datos de Error tal cual, así la respuesta del flujo no cambia.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        1100,
+        220
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "hYCparGmivlIV4Fb",
+          "mode": "id",
+          "cachedResultName": "Wings · Alertas"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "flujo": "={{ $workflow.name }}",
+            "flujo_id": "={{ $workflow.id }}",
+            "donde": "={{ $prevNode.name }}",
+            "motivo": "={{ typeof $json.error === 'string' && $json.error.length > 12 ? $json.error : ($json.error?.message || $json.error?.description || $json.motivo || $json.detalle || $json.description || $json.carta || $json.mensaje || ($json.error ? JSON.stringify($json.error) : 'sin detalle')) }}",
+            "ejecucion": "={{ $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "flujo",
+              "displayName": "flujo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "flujo_id",
+              "displayName": "flujo_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "donde",
+              "displayName": "donde",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "ejecucion",
+              "displayName": "ejecucion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "8e2d1c5a-4f7b-4a90-b3e6-9c1d0a7f5b21",
+      "name": "Respuesta lista",
+      "notes": "Nodo final de la rama que no cancela: un subflujo devuelve la primera salida del último nodo que corrió, y la del IF (rama de arriba) estaría vacía.",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        60
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Al ser llamado": {
+      "main": [
+        [
+          {
+            "node": "Leer copia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer copia": {
+      "main": [
+        [
+          {
+            "node": "Elegir pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Elegir pedido": {
+      "main": [
+        [
+          {
+            "node": "¿Cancelar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Cancelar?": {
+      "main": [
+        [
+          {
+            "node": "Cancelar en Cambiar estado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respuesta lista",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancelar en Cambiar estado": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error": {
+      "main": [
+        [
+          {
+            "node": "Avisar falla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

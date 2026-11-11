@@ -19,6 +19,9 @@ import {
   iconoLlamado,
   esDomicilio,
   tituloPedido,
+  etiquetaCerrado,
+  canceloElCliente,
+  canceladosPorElCliente,
   botonesDe,
   nombreEstado,
   formatoTelefono,
@@ -205,4 +208,24 @@ test('aplicarCambio mueve la tarjeta de una vez', () => {
   const reabierto = aplicarCambio(atendido, 'llamado', 'recL', 'pendiente', ISO, base.llamados[0]);
   assert.equal(reabierto.llamados[0].id, 'recL');
   assert.equal(aplicarCambio(base, 'pedido', 'recZ', 'entregado', ISO).pedidos.length, 2, 'un id que no está no cambia nada');
+});
+
+// Fase 2 de mejoras: el cliente puede cancelar su domicilio desde el chat mientras está en "nuevo".
+test('cancelado por el cliente: etiqueta propia y aviso solo de lo que recepción tenía a la vista', () => {
+  const nota = '❌ Cancelado por el cliente desde el chat. Timbre dañado';
+  const delCliente = { id: 'rec1', codigo: 'AAAA', estado: 'cancelado', detalle: { tipo_pedido: 'domicilio', nota } };
+  const delLocal = { id: 'rec2', codigo: 'BBBB', estado: 'cancelado', detalle: { nota: 'Timbre dañado' } };
+  const entregado = { id: 'rec3', codigo: 'CCCC', estado: 'entregado', detalle: { nota } };
+  assert.equal(canceloElCliente(delCliente), true);
+  assert.equal(canceloElCliente(delLocal), false);
+  assert.equal(canceloElCliente(entregado), false, 'solo cuenta si está cancelado');
+  assert.equal(etiquetaCerrado(delCliente), '✖ Lo canceló el cliente');
+  assert.equal(etiquetaCerrado(delLocal), '✖ Cancelado');
+  assert.equal(etiquetaCerrado(entregado), '✅ Entregado');
+
+  const antes = { pedidos: [{ id: 'rec1', estado: 'nuevo' }, { id: 'rec2', estado: 'nuevo' }], cerrados: [] };
+  const ahora = { pedidos: [], cerrados: [delCliente, delLocal, entregado] };
+  assert.deepEqual(canceladosPorElCliente(antes, ahora).map((p) => p.codigo), ['AAAA']);
+  assert.deepEqual(canceladosPorElCliente(ahora, ahora), [], 'ya estaba cerrado: no se avisa otra vez');
+  assert.deepEqual(canceladosPorElCliente(null, ahora), []);
 });

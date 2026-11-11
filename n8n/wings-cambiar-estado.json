@@ -47,6 +47,10 @@
             {
               "name": "accion",
               "type": "string"
+            },
+            {
+              "name": "origen",
+              "type": "string"
             }
           ]
         }
@@ -398,7 +402,7 @@
         "nodeCredentialType": "airtableTokenApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': $('Reglas del cambio').first().json.destino, 'Actualizado': $now.toISO() } }) }}",
+        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': $('Reglas del cambio').first().json.destino, 'Actualizado': $now.toISO(), ...($('Al ser llamado').first().json.origen === 'cliente' && $('Reglas del cambio').first().json.destino === 'cancelado' ? { 'Nota': ('❌ Cancelado por el cliente desde el chat. ' + String($('Leer pedido').first(0).json.fields?.Nota ?? '')).trim() } : {}) } }) }}",
         "options": {}
       },
       "credentials": {
@@ -428,7 +432,7 @@
           "conditions": [
             {
               "id": "a6b8d0f2-0006-4c7e-9f1a-5c7e9a1b3d06",
-              "leftValue": "={{ ['telegram', 'whatsapp', 'prueba'].includes($json.fields?.Canal ?? '') && !!$json.fields?.Chat && !!$json.fields?.['Código'] && !String($('Al ser llamado').first().json.accion).startsWith('deshacer_') }}",
+              "leftValue": "={{ ['telegram', 'whatsapp', 'prueba'].includes($json.fields?.Canal ?? '') && !!$json.fields?.Chat && !!$json.fields?.['Código'] && !String($('Al ser llamado').first().json.accion).startsWith('deshacer_') && $('Al ser llamado').first().json.origen !== 'cliente' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",

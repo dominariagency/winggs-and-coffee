@@ -2,6 +2,8 @@
 // Usan "Wings · Pruebas del bot" (POST /webhook/wings/prueba-bot con tipo 'domicilio', canal "prueba"),
 // que llama a "Wings · Domicilio (pedido)" igual que las herramientas de la IA del bot de domicilios,
 // y la API del panel (solo desde este PC). La conversación con la IA no se prueba aquí: cada mensaje cuesta.
+// y a "Wings · Domicilio (seguimiento)" (accion 'estado' o 'cancelar': lo que usa el bot cuando el cliente
+// pregunta por su pedido o lo cancela desde el chat; consultar no gasta Airtable).
 // Crean 2 domicilios y 1 pedido de mesa reales en la mesa 12 (canal prueba: 1 domicilio queda entregado y
 // lo demás cancelado) y 1 llamado atendido. Gastan unas 40 llamadas de Airtable y tardan ~1,5 min (esperan
 // 31 s a que venza el candado para probar el pedido repetido). No correrlas en bucle.
@@ -228,6 +230,39 @@ test('guardar: entra directo como "nuevo" con precios de Airtable; doble toque y
   assert.equal(repetido.total, guardado.total);
 });
 
+// La copia del panel se escribe sin esperar: se consulta hasta que el pedido salga con ese estado.
+async function esperarEstado(chat, codigo, estado) {
+  let ultimo;
+  for (let i = 0; i < 20; i += 1) {
+    ultimo = await domicilio(chat, 'estado');
+    if ((ultimo.pedidos || []).some((p) => p.codigo === codigo && p.estado === estado)) return ultimo;
+    await esperar(300);
+  }
+  assert.fail(`el seguimiento no mostró ${codigo} en "${estado}": ${JSON.stringify(ultimo).slice(0, 600)}`);
+}
+
+test('seguimiento: el cliente ve cómo va su domicilio y nadie más lo ve ni lo cancela', async () => {
+  assert.ok(guardado, 'necesita el domicilio de la prueba anterior');
+  const chat = chatNuevo('guarda');
+  const r = await esperarEstado(chat, guardado.codigo, 'nuevo');
+  assert.equal(r.ok, true);
+  assert.equal(r.resultado, 'estado');
+  const p = r.pedidos[0];
+  assert.deepEqual([p.codigo, p.estado, p.total, p.se_puede_cancelar], [guardado.codigo, 'nuevo', guardado.total, true]);
+  assert.match(p.estado_para_el_cliente, /^recibido/);
+  assert.ok(!('id' in p) && !JSON.stringify(r).includes(guardado.pedido_id), 'a la IA no le llega el id de Airtable');
+  assert.ok(r.mensaje);
+
+  // Otro chat: no ve el pedido y no lo puede cancelar aunque sepa el código.
+  const otro = chatNuevo('ajeno');
+  assert.deepEqual((await domicilio(otro, 'estado')).pedidos, []);
+  const ajeno = await domicilio(otro, 'cancelar', { codigo: guardado.codigo });
+  assert.deepEqual([ajeno.ok, ajeno.error], [false, 'sin_pedido'], JSON.stringify(ajeno));
+  const sinCodigo = await domicilio(otro, 'cancelar');
+  assert.deepEqual([sinCodigo.ok, sinCodigo.error], [false, 'sin_pedido'], JSON.stringify(sinCodigo));
+  assert.equal((await esperarEstado(chat, guardado.codigo, 'nuevo')).pedidos[0].estado, 'nuevo', 'sigue en nuevo');
+});
+
 test('estados: cada cambio trae el aviso de domicilio; Deshacer no avisa', async () => {
   assert.ok(guardado, 'necesita el domicilio de la prueba anterior');
   const id = guardado.pedido_id;
@@ -235,6 +270,14 @@ test('estados: cada cambio trae el aviso de domicilio; Deshacer no avisa', async
   assert.equal(prep.estado, 'en preparación', JSON.stringify(prep));
   assert.equal(prep.aviso[0]?.texto, `👨‍🍳 ¡Tu pedido ${guardado.codigo} ya se está preparando!`);
   assert.equal(prep.enviado, false, 'canal prueba: no se manda nada');
+
+  // Ya en preparación, el cliente no lo puede cancelar desde el chat (no gasta Airtable).
+  const chat = chatNuevo('guarda');
+  const visto = await esperarEstado(chat, guardado.codigo, 'en preparación');
+  assert.equal(visto.pedidos[0].se_puede_cancelar, false);
+  const tarde = await domicilio(chat, 'cancelar', { codigo: guardado.codigo.toLowerCase() });
+  assert.deepEqual([tarde.ok, tarde.error, tarde.estado], [false, 'no_cancelable', 'en preparación'], JSON.stringify(tarde));
+  assert.match(tarde.mensaje, /NO quedó cancelado/);
 
   const camino = await accion('pedido', id, 'enviar');
   assert.equal(camino.estado, 'en camino');
@@ -277,8 +320,22 @@ test('la cuenta de una mesa no suma los domicilios del mismo chat', async () => 
   assert.ok(!texto(cuenta).includes(dom.codigo), `el domicilio no va en la cuenta de la mesa: ${texto(cuenta)}`);
   assert.ok(texto(cuenta).includes(`Total: ${plata(mesa.total)}`), texto(cuenta));
 
+  // El seguimiento del mismo chat solo muestra el domicilio, no el pedido de la mesa.
+  const seg = await esperarEstado(chat, dom.codigo, 'nuevo');
+  assert.deepEqual(seg.pedidos.map((p) => p.codigo), [dom.codigo], JSON.stringify(seg));
+
+  // El cliente cancela su domicilio desde el chat (sin decir el código: es el único activo).
+  const cancelado = await domicilio(chat, 'cancelar');
+  assert.deepEqual([cancelado.ok, cancelado.resultado, cancelado.codigo], [true, 'cancelado', dom.codigo], JSON.stringify(cancelado));
+  const panel = await esperarPanel((x) => x.cerrados.some((p) => p.id === dom.pedido_id && p.estado === 'cancelado'), 'el domicilio cancelado por el cliente');
+  const fila = panel.cerrados.find((p) => p.id === dom.pedido_id);
+  assert.match(fila.detalle.nota, /^❌ Cancelado por el cliente desde el chat. PRUEBA AUTOMÁTICA$/);
+  // Pedirlo otra vez no falla ni cambia nada: ya estaba cancelado.
+  const otraVez = await domicilio(chat, 'cancelar', { codigo: dom.codigo });
+  assert.deepEqual([otraVez.ok, otraVez.resultado], [true, 'cancelado'], JSON.stringify(otraVez));
+
   // Se deja todo cerrado.
   const llamado = cuenta.avisos.find((x) => x.tipo === 'cuenta')?.id;
   assert.equal((await accion('llamado', llamado, 'atender')).estado, 'atendido');
-  for (const id of [dom.pedido_id, idMesa]) assert.equal((await accion('pedido', id, 'cancelar')).estado, 'cancelado');
+  assert.equal((await accion('pedido', idMesa, 'cancelar')).estado, 'cancelado');
 });

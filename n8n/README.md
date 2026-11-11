@@ -72,12 +72,27 @@ que ahora quedan con el mismo formato de los otros):
 Wings · Alertas manda los avisos al chat de Telegram de Mai (está en el nodo "Armar alerta") con la
 credencial "Restaurante_demo" y, si falla, con "Telegram mesasdemowings".
 
+Fase 2 de mejoras (seguimiento y cancelación desde el chat), exportado el 11-nov-2026:
+
+| Archivo | Flujo en n8n | Id | Entrada |
+|---|---|---|---|
+| `wings-domicilio-seguimiento.json` | Wings · Domicilio (seguimiento) | `p1HGHkNfT9zy4rfc` | subflujo (estado y cancelar) |
+
+Con el seguimiento también se volvieron a exportar Domicilios (agente IA), Cambiar estado, Panel
+(guardar) y Pruebas del bot:
+- El bot de domicilios tiene las herramientas "Consultar pedido" y "Cancelar pedido".
+- Cambiar estado acepta `origen: 'cliente'` (marca la nota y no manda el aviso de "cancelado por el restaurante").
+- Panel (guardar) copia el chat del domicilio dentro de `detalle`.
+- Pruebas del bot acepta `tipo: 'domicilio'` con `accion: 'estado' | 'cancelar'`.
+
 Al importarlos en otra instancia, los subflujos cambian de id. Hay que volver a elegir el flujo en
 cada nodo "Execute Workflow":
 - Mesas, Pedido, Recordar, Llamado, Cambiar estado y Telegram.
 - Panel (guardar), que lo usan Pedido, Llamado, Cambiar estado y Setup 5.
 - Cambiar estado dentro de Panel (API).
 - Domicilio (pedido), que lo usan las dos herramientas del bot de domicilios y Pruebas del bot.
+- Domicilio (seguimiento), que lo usan otras dos herramientas del bot de domicilios y Pruebas del bot;
+  y Cambiar estado dentro de Domicilio (seguimiento).
 - Domicilios (agente IA) dentro de Cambiar estado.
 - Alertas en cada nodo "Avisar falla" y en Ajustes → Error Workflow de cada flujo.
 

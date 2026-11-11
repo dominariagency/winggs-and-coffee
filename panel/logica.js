@@ -141,6 +141,24 @@ export function botonesDe(pedido) {
   return botones.map((b) => (b.accion === 'enviar' ? { ...b, texto: '🛵 Va en camino' } : b));
 }
 
+// El cliente canceló su domicilio desde el chat (fase 2): n8n deja la marca al inicio de la nota del pedido.
+export function canceloElCliente(pedido) {
+  return pedido?.estado === 'cancelado' && String(pedido?.detalle?.nota ?? '').startsWith('❌ Cancelado por el cliente');
+}
+
+// Etiqueta de la lista de entregados y cancelados.
+export function etiquetaCerrado(pedido) {
+  if (pedido?.estado !== 'cancelado') return '✅ Entregado';
+  return canceloElCliente(pedido) ? '✖ Lo canceló el cliente' : '✖ Cancelado';
+}
+
+// Pedidos que recepción tenía a la vista y que el cliente acaba de cancelar: se avisan para que
+// nadie los prepare (la tarjeta desaparece de "Nuevo" sin que recepción toque nada).
+export function canceladosPorElCliente(panelAnterior, panelNuevo) {
+  const antes = new Set((panelAnterior?.pedidos ?? []).map((p) => p.id));
+  return (panelNuevo?.cerrados ?? []).filter((p) => antes.has(p.id) && canceloElCliente(p));
+}
+
 // Nombre del estado en la etiqueta de la tarjeta.
 export function nombreEstado(pedido) {
   if (pedido?.estado === 'en camino' && esDomicilio(pedido)) return 'En camino';

@@ -65,6 +65,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - No se hizo: la prueba automática de la conversación con IA (necesita una entrada de pruebas en
     el flujo del bot y gasta IA; queda para la fase 2, cuando se cambie el bot).
 
+- **Fase 2 de mejoras ("bot de domicilios más fácil"): en curso.** Decisiones de Mai (11-nov): para
+  **cambiar** un domicilio en "nuevo" el bot cancela el viejo y guarda uno nuevo (código nuevo); la
+  **ubicación de Telegram** se aceptará como dirección pidiendo además una referencia.
+  - Hecho en n8n el 11-nov: **"¿cómo va mi pedido?"** y **cancelar desde el chat** (solo en "nuevo").
+    En el panel el cancelado sale como "✖ Lo canceló el cliente", con aviso de 15 s y sonido.
+    `test:domicilio` 9/9 y `npm test` 28/28. Probado por Mai en el celular (11-nov): KMCX (estado
+    "recibido" y cancelado desde el chat) y WXAK (en preparación: no se canceló y llegó el aviso ❌ a
+    su Telegram). Con eso también quedó vista la fase 1 en domicilios (salió el 🔒). No se probó:
+    cambiar un pedido.
+  - Mai (11-nov): es una demo; nada de detalles finos hasta que la aprueben. Lo que importa: el
+    diseño del panel y que el bot funcione.
+  - Falta: botones "✅ Confirmar" / "✏️ Cambiar algo" en el resumen, ubicación de Telegram, bajar el
+    costo por mensaje y el nombre del bot en BotFather (Mai, `/setname`).
+
 ## Qué es
 Sistema de pedidos por QR + WhatsApp para un restaurante de 3 pisos, cliente de Dominari
 (agencia de IA de Mai). Problemas del dueño: subir a los pisos altos a tomar pedidos es lento
@@ -110,7 +124,7 @@ Un agente por flujo, cada uno con su propio contexto.
 - `npm run test:bot` → pruebas del bot de mesas sin Telegram (canal `prueba`, por `POST /webhook/wings/prueba-bot`, que solo acepta llamadas desde este PC). Crean 7 borradores reales en la mesa 12 (3 quedan "nuevo", 1 "entregado" y 3 cancelados, todos con canal prueba) y 2 Llamados atendidos; gastan ~75 llamadas de Airtable y tardan ~2 min. No correrlas en bucle.
 - `npm run panel` → sirve `panel/` en http://localhost:3001 (panel de recepción; solo funciona en este PC). `?pruebas=1` muestra también los pedidos del canal prueba.
 - `npm run test:panel` → pruebas de la API del panel y de la cuenta (`pruebas/integracion/panel.test.mjs`). Crean 4 pedidos reales en la mesa 12 (1 entregado, 3 cancelados, canal prueba) y 3 llamados atendidos; gastan ~75 llamadas de Airtable y tardan ~1,5 min (esperan 31 s para ver que Deshacer vence y ~15 s para repetir la cuenta). No correrlas en bucle.
-- `npm run test:domicilio` → pruebas de los domicilios sin Telegram ni IA (`tipo: 'domicilio'` de Pruebas del bot + API del panel). Crean 2 domicilios y 1 pedido de mesa reales en la mesa 12 (canal prueba) y 1 llamado; gastan ~40 llamadas de Airtable y tardan ~1,5 min. No correrlas en bucle. La conversación con la IA no se prueba sola (cada mensaje cuesta): la prueba Mai en el celular.
+- `npm run test:domicilio` → pruebas de los domicilios sin Telegram ni IA (`tipo: 'domicilio'` de Pruebas del bot + API del panel; incluye consultar el estado y cancelar desde el chat). Crean 2 domicilios y 1 pedido de mesa reales en la mesa 12 (canal prueba) y 1 llamado; gastan ~40 llamadas de Airtable y tardan ~1,5 min. No correrlas en bucle. La conversación con la IA no se prueba sola (cada mensaje cuesta): la prueba Mai en el celular.
 - `npm run test:publicada` → después de cada publicación: revisa que lo publicado sea igual a `menu/` y que desde ese dominio se llegue a n8n (CORS + ngrok). No crea borradores.
 - Una sola prueba: `node --test --test-name-pattern="precios" pruebas/integracion/pedido.test.mjs`.
 - No hay compilación: la página es HTML + JS (módulos ES) sin frameworks.
@@ -226,6 +240,19 @@ Un agente por flujo, cada uno con su propio contexto.
     horario guardar responde `no_valido` con error `cerrado` (cotizar sí se puede). En el canal
     prueba el horario solo aplica si llega `hora_prueba` (0 a 23), para que las pruebas corran a
     cualquier hora.
+  - `Wings · Domicilio (seguimiento)` `p1HGHkNfT9zy4rfc` (fase 2): lo usan las herramientas
+    `Consultar_pedido` y `Cancelar_pedido` del bot de domicilios.
+    `{ accion: estado|cancelar, canal, chat, codigo }` → `{ ok, resultado: estado|cancelado|no_valido|ocupado|error,
+    pedidos[{ codigo, estado, estado_para_el_cliente, hace_minutos, productos, total, se_puede_cancelar }],
+    error: sin_pedido|varios|no_cancelable|…, codigo, estado, mensaje }` (`mensaje` es para la IA).
+    Lee la copia del panel (`wings_panel`, 12 h): **consultar no gasta Airtable**. Solo ve los
+    domicilios de ese chat (`detalle.chat`, que copia Panel (guardar); los domicilios de antes del
+    11-nov no lo traen y no aparecen). El chat lo pone n8n, nunca la IA. Cancelar: sin código toma el
+    único domicilio activo; solo si está en "nuevo" llama a Cambiar estado con `origen: 'cliente'`
+    (2 llamadas), que vuelve a revisar el estado en Airtable. Cambiar estado entonces le pone a la
+    Nota "❌ Cancelado por el cliente desde el chat. " adelante y **no** manda el aviso de "cancelado
+    por el restaurante" (la IA ya le responde). El panel reconoce esa marca en `detalle.nota`.
+    Cambiar un pedido = Cancelar_pedido y después Guardar_pedido (lo hace la IA en ese orden).
   - `Wings · Alertas` `hYCparGmivlIV4Fb`: le avisa a Mai por Telegram (chat `8017837007`) cuando
     algo falla. Dos entradas: "Si un flujo falla" (Error Trigger: es el Error Workflow de todos los
     flujos de Wings menos él mismo; se asigna con `updateSettings { errorWorkflow }` del MCP) y
@@ -314,6 +341,9 @@ Un agente por flujo, cada uno con su propio contexto.
   meter un aviso de lado sin cambiar la respuesta: en serie con un Execute Workflow sin esperar (deja
   pasar los datos), o un IF cuyas dos salidas vuelven a juntarse en el nodo final. Nunca una rama
   suelta al lado del nodo final (según la posición en el lienzo puede quedar de última).
+- n8n, subflujos: lo que se devuelve es la **primera salida** del último nodo. Si el flujo termina en
+  la salida de abajo de un IF, el que llama no recibe nada: esa rama necesita su propio nodo final
+  (pasó en Domicilio (seguimiento): "Respuesta lista").
 - n8n, `$getWorkflowStaticData`: también persiste cuando el flujo corre como subflujo o como Error
   Workflow (comprobado el 11-nov con el freno de Wings · Alertas). Sigue sin resistir concurrencia.
 - Las alertas: un error atajado con `continueErrorOutput` o "continuar si falla" **no** dispara el
@@ -344,9 +374,8 @@ Un agente por flujo, cada uno con su propio contexto.
 - Costo mensual en producción: servidor para n8n y plan de Airtable (el gratis no alcanza), o cambiar de base; hosting de la página sin el sello de Netlify.
 - Propuesta, precio y mensualidad para el cliente.
 - Recetas con cantidades (solo fase de inventario).
-- Domicilios (detalle en `demo-wings-mejoras.md`, fases 2 a 5): el cliente no puede preguntar por
-  el estado de su pedido ni cancelarlo desde el chat; no hay prueba automática de la conversación
-  con IA; la IA a veces suelta la nota de un plato entre la cotización y el guardado.
+- Domicilios (detalle en `demo-wings-mejoras.md`, fases 2 a 5): no hay prueba automática de la
+  conversación con IA; la IA a veces suelta la nota de un plato entre la cotización y el guardado.
 - Para producción: proveedor/conexión de WhatsApp; contadores contra abusos que resistan concurrencia; limpieza semanal (borradores de más de 1 día →
   "cancelado", sesiones y candados de más de 30 días; quitada de la demo el 8-nov); dudas en texto
   libre con IA (diseño en el plan de la pieza B, quitada de la demo el 8-nov); QR de todas las mesas; no exponer en la página el dominio ngrok que comparten los otros flujos de Mai.
