@@ -10,6 +10,7 @@
     "test:pedido": "node --test --test-concurrency=1 pruebas/integracion/pedido.test.mjs",
     "test:bot": "node --test --test-concurrency=1 pruebas/integracion/bot.test.mjs",
     "test:panel": "node --test --test-concurrency=1 pruebas/integracion/panel.test.mjs",
+    "test:domicilio": "node --test --test-concurrency=1 pruebas/integracion/domicilio.test.mjs",
     "test:publicada": "node --test pruebas/publicada/*.test.mjs"
   }
 }

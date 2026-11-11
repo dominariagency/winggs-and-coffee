@@ -1,0 +1,260 @@
+// Pruebas de los domicilios (necesita n8n encendido). Correr con: npm run test:domicilio
+// Usan "Wings · Pruebas del bot" (POST /webhook/wings/prueba-bot con tipo 'domicilio', canal "prueba"),
+// que llama a "Wings · Domicilio (pedido)" igual que las herramientas de la IA del bot de domicilios,
+// y la API del panel (solo desde este PC). La conversación con la IA no se prueba aquí: cada mensaje cuesta.
+// Crean 2 domicilios y 1 pedido de mesa reales en la mesa 12 (canal prueba: 1 domicilio queda entregado y
+// lo demás cancelado) y 1 llamado atendido. Gastan unas 40 llamadas de Airtable y tardan ~1,5 min (esperan
+// 31 s a que venza el candado para probar el pedido repetido). No correrlas en bucle.
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+
+const BASE = (process.env.N8N_URL || 'http://localhost:5678/webhook').replace(/\/+$/, '');
+const PANEL = 'http://localhost:3001'; // origen de la página del panel
+const CORRIDA = Date.now().toString(36);
+const COSTO_DOMICILIO = 3000;
+const DATOS = {
+  cliente: 'Prueba Domicilio',
+  direccion: 'Cra. 5 # 4-87, barrio Centro (PRUEBA AUTOMÁTICA)',
+  telefono: '+57 313 000 0000', // con +57: n8n lo guarda como 3130000000
+  pago: 'efectivo',
+  nota: 'PRUEBA AUTOMÁTICA',
+};
+let platos = [];
+
+const MESA = 12;
+let guardado = null; // el domicilio que crea la prueba de guardar y que avanza la de estados
+
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+const chatNuevo = (nombre) => `prueba-dom-${nombre}-${CORRIDA}`;
+const plata = (n) => '$' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const texto = (resp) => (resp.respuestas || []).map((x) => x.texto).join('\n---\n');
+
+// El bot de mesas por "Wings · Pruebas del bot" (para la prueba de la cuenta).
+async function bot(chat, tipo, dato) {
+  const r = await fetch(`${BASE}/wings/prueba-bot`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat, nombre: 'Prueba', tipo, texto: '', dato }),
+  });
+  const datos = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(datos));
+  assert.equal(datos.ok, true, `el agente de mesas falló: ${JSON.stringify(datos)}`);
+  return datos;
+}
+
+async function domicilio(chat, accion, extra = {}) {
+  const r = await fetch(`${BASE}/wings/prueba-bot`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tipo: 'domicilio', chat, accion, ...extra }),
+  });
+  const datos = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(datos));
+  return datos;
+}
+
+async function leerPanel() {
+  const r = await fetch(`${BASE}/wings/panel?pruebas=1`, { headers: { Origin: PANEL } });
+  const datos = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(datos));
+  return datos;
+}
+
+// La copia del panel se escribe sin esperar (otro flujo): se lee hasta que cumpla la condición.
+async function esperarPanel(cumple, que) {
+  let ultimo;
+  for (let i = 0; i < 20; i += 1) {
+    ultimo = await leerPanel();
+    if (cumple(ultimo)) return ultimo;
+    await esperar(300);
+  }
+  assert.fail(`el panel no mostró ${que}: ${JSON.stringify(ultimo).slice(0, 600)}`);
+}
+
+async function accion(tipo, id, nombre) {
+  const r = await fetch(`${BASE}/wings/panel/accion`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: PANEL },
+    body: JSON.stringify({ tipo, id, accion: nombre }),
+  });
+  const datos = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(datos));
+  return datos;
+}
+
+before(async () => {
+  const r = await fetch(`${BASE}/wings/menu`);
+  const menu = await r.json();
+  platos = (menu.platos || []).filter((p) => !p.agotado);
+  assert.ok(platos.length >= 2, 'el menú necesita al menos 2 platos disponibles');
+});
+
+test('cotizar: precios del menú (aunque lleguen otros) y domicilio de $3.000', async () => {
+  const [a, b] = platos;
+  const r = await domicilio(chatNuevo('cotiza'), 'cotizar', { items: [
+    { plato_id: a.id, cantidad: 2, notas: 'sin picante', precio_unitario: 1, subtotal: 2 },
+    { plato_id: b.id, cantidad: 1 },
+  ] });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.resultado, 'cotizacion');
+  assert.deepEqual(r.lineas.map((l) => [l.nombre, l.cantidad, l.precio_unitario, l.subtotal, l.notas]), [
+    [a.nombre, 2, a.precio, a.precio * 2, 'sin picante'],
+    [b.nombre, 1, b.precio, b.precio, ''],
+  ]);
+  assert.equal(r.subtotal, a.precio * 2 + b.precio);
+  assert.equal(r.domicilio, COSTO_DOMICILIO);
+  assert.equal(r.total, r.subtotal + COSTO_DOMICILIO);
+
+  // La IA a veces manda la lista como texto JSON: también sirve.
+  const comoTexto = await domicilio(chatNuevo('cotiza'), 'cotizar', { items: JSON.stringify([{ plato_id: a.id, cantidad: 1 }]) });
+  assert.equal(comoTexto.total, a.precio + COSTO_DOMICILIO, JSON.stringify(comoTexto));
+});
+
+test('cotizar: rechaza lo que no sirve, con un mensaje para la IA', async () => {
+  const chat = chatNuevo('rechaza');
+  const [a] = platos;
+  const casos = [
+    [{ items: [] }, 'pedido_vacio'],
+    [{ items: [{ plato_id: 'Alitas BBQ', cantidad: 1 }] }, 'pedido_invalido'],
+    [{ items: [{ plato_id: 'recAAAAAAAAAAAAAA', cantidad: 1 }] }, 'plato_no_disponible'],
+    [{ items: [{ plato_id: a.id, cantidad: 0 }] }, 'pedido_invalido'],
+    [{ items: [{ plato_id: a.id, cantidad: 21 }] }, 'pedido_invalido'],
+    [{ items: [{ plato_id: a.id, cantidad: 1, notas: 'x'.repeat(121) }] }, 'pedido_invalido'],
+    [{ items: Array.from({ length: 21 }, () => ({ plato_id: a.id, cantidad: 1 })) }, 'pedido_invalido'],
+  ];
+  for (const [extra, error] of casos) {
+    const r = await domicilio(chat, 'cotizar', extra);
+    assert.equal(r.ok, false, JSON.stringify(r));
+    assert.equal(r.error, error, `${JSON.stringify(extra).slice(0, 80)} → ${JSON.stringify(r)}`);
+    assert.ok(r.mensaje, 'siempre trae un mensaje que la IA le puede explicar al cliente');
+  }
+  assert.equal((await domicilio(chat, 'borrar', { items: [{ plato_id: a.id, cantidad: 1 }] })).error, 'entrada_invalida');
+});
+
+test('guardar: sin nombre, dirección, teléfono o pago válidos no guarda nada', async () => {
+  const [a] = platos;
+  const r = await domicilio(chatNuevo('datos'), 'guardar', {
+    items: [{ plato_id: a.id, cantidad: 1 }], cliente: '.', direccion: '12', telefono: '123', pago: 'bitcoin',
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'datos_invalidos');
+  assert.match(r.mensaje, /nombre.*dirección.*teléfono.*pago/);
+});
+
+// Prueba de Mai del 9-nov: el bot aceptó "Barrio obrero" y "310000000" (9 dígitos). No gasta Airtable.
+test('guardar: pide la dirección exacta (no solo el barrio) y un teléfono de 10 dígitos', async () => {
+  const [a] = platos;
+  const base = { items: [{ plato_id: a.id, cantidad: 1 }], cliente: 'Prueba Domicilio', pago: 'efectivo' };
+  const BIEN = { direccion: 'Cra. 5 # 4-87, barrio Centro', telefono: '3130000000' };
+  const casos = [
+    [{ direccion: 'Barrio obrero' }, 'dirección'],
+    [{ direccion: 'B/ El Centro' }, 'dirección'],
+    [{ telefono: '310000000' }, 'teléfono'], // 9 dígitos
+    [{ telefono: '31300000000' }, 'teléfono'], // 11 dígitos
+    [{ telefono: '2130000000' }, 'teléfono'], // ni celular (3) ni fijo (60)
+  ];
+  for (const [malo, campo] of casos) {
+    const r = await domicilio(chatNuevo('datos2'), 'guardar', { ...base, ...BIEN, ...malo });
+    assert.equal(r.ok, false, JSON.stringify(r));
+    assert.equal(r.error, 'datos_invalidos', JSON.stringify(r));
+    assert.ok(r.mensaje.includes(campo), `${JSON.stringify(malo)} → ${r.mensaje}`);
+    const otro = campo === 'dirección' ? 'teléfono' : 'dirección';
+    assert.ok(!r.mensaje.includes(otro), `solo debe pedir ${campo}: ${r.mensaje}`);
+  }
+});
+
+test('guardar: entra directo como "nuevo" con precios de Airtable; doble toque y repetido no crean otro', async () => {
+  const chat = chatNuevo('guarda');
+  const [a, b] = platos;
+  const pedido = { items: [{ plato_id: a.id, cantidad: 1, notas: 'PRUEBA AUTOMÁTICA', precio_unitario: 1 }, { plato_id: b.id, cantidad: 2 }], ...DATOS };
+
+  // La IA a veces llama la herramienta dos veces al mismo tiempo: el candado deja pasar solo una.
+  const inicio = Date.now();
+  const dos = await Promise.all([domicilio(chat, 'guardar', pedido), domicilio(chat, 'guardar', pedido)]);
+  guardado = dos.find((r) => r.resultado === 'ok');
+  assert.ok(guardado, `ninguna llamada guardó: ${JSON.stringify(dos)}`);
+  assert.deepEqual(dos.map((r) => r.resultado).sort(), ['ocupado', 'ok'], JSON.stringify(dos));
+  assert.equal(guardado.duplicado, false);
+  assert.match(guardado.codigo, /^[A-Z0-9]{4}$/);
+  assert.match(guardado.pedido_id, /^rec[A-Za-z0-9]{14}$/);
+  assert.equal(guardado.subtotal, a.precio + b.precio * 2, 'precios de Airtable, no los que mandó la IA');
+  assert.equal(guardado.domicilio, COSTO_DOMICILIO);
+  assert.equal(guardado.total, guardado.subtotal + COSTO_DOMICILIO);
+
+  // Aparece en el panel como pedido nuevo, con los datos de entrega.
+  const panel = await esperarPanel((x) => x.pedidos.some((p) => p.id === guardado.pedido_id), `el domicilio ${guardado.codigo}`);
+  const tarjeta = panel.pedidos.find((p) => p.id === guardado.pedido_id);
+  assert.equal(tarjeta.estado, 'nuevo');
+  assert.equal(tarjeta.codigo, guardado.codigo);
+  assert.equal(tarjeta.canal, 'prueba');
+  assert.equal(tarjeta.cliente, DATOS.cliente);
+  assert.equal(tarjeta.mesa, 0);
+  assert.deepEqual(
+    [tarjeta.detalle.tipo_pedido, tarjeta.detalle.direccion, tarjeta.detalle.telefono, tarjeta.detalle.pago, tarjeta.detalle.domicilio, tarjeta.detalle.total],
+    ['domicilio', DATOS.direccion, '3130000000', 'efectivo', COSTO_DOMICILIO, guardado.total],
+  );
+  assert.equal(tarjeta.detalle.lineas.length, 2);
+
+  // Pasado el candado (30 s), el mismo pedido otra vez devuelve el que ya existe (no crea otro).
+  await esperar(Math.max(0, 31_000 - (Date.now() - inicio)));
+  const repetido = await domicilio(chat, 'guardar', pedido);
+  assert.equal(repetido.ok, true, JSON.stringify(repetido));
+  assert.equal(repetido.duplicado, true);
+  assert.equal(repetido.codigo, guardado.codigo);
+  assert.equal(repetido.total, guardado.total);
+});
+
+test('estados: cada cambio trae el aviso de domicilio; Deshacer no avisa', async () => {
+  assert.ok(guardado, 'necesita el domicilio de la prueba anterior');
+  const id = guardado.pedido_id;
+  const prep = await accion('pedido', id, 'preparar');
+  assert.equal(prep.estado, 'en preparación', JSON.stringify(prep));
+  assert.equal(prep.aviso[0]?.texto, `👨‍🍳 ¡Tu pedido ${guardado.codigo} ya se está preparando!`);
+  assert.equal(prep.enviado, false, 'canal prueba: no se manda nada');
+
+  const camino = await accion('pedido', id, 'enviar');
+  assert.equal(camino.estado, 'en camino');
+  const aviso = camino.aviso[0]?.texto ?? '';
+  assert.match(aviso, new RegExp(`^🛵 ¡Tu pedido ${guardado.codigo} va en camino!`));
+  assert.ok(aviso.includes(`Llega a ${DATOS.direccion}`), aviso);
+  assert.ok(aviso.includes(`Ten listo el pago en efectivo: ${plata(guardado.total)}.`), aviso);
+
+  const vuelve = await accion('pedido', id, 'deshacer_enviar');
+  assert.equal(vuelve.estado, 'en preparación');
+  assert.deepEqual(vuelve.aviso, [], 'Deshacer no le escribe al cliente');
+  assert.equal((await accion('pedido', id, 'enviar')).estado, 'en camino');
+
+  const entregado = await accion('pedido', id, 'entregar');
+  assert.equal(entregado.estado, 'entregado');
+  assert.match(entregado.aviso[0]?.texto ?? '', /entregado\. ¡Buen provecho!/);
+  await esperarPanel((x) => x.cerrados.some((p) => p.id === id && p.estado === 'entregado'), 'el domicilio en entregados');
+});
+
+test('la cuenta de una mesa no suma los domicilios del mismo chat', async () => {
+  const chat = chatNuevo('cuenta');
+  const [a, b] = platos;
+  // Un domicilio y un pedido de mesa desde el mismo chat (en Telegram es el mismo número en los dos bots).
+  const dom = await domicilio(chat, 'guardar', { items: [{ plato_id: a.id, cantidad: 1 }], ...DATOS });
+  assert.equal(dom.resultado, 'ok', JSON.stringify(dom));
+  const r = await fetch(`${BASE}/wings/pedido`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:3000' },
+    body: JSON.stringify({ mesa: MESA, items: [{ plato_id: b.id, cantidad: 1, notas: 'PRUEBA AUTOMÁTICA' }] }),
+  });
+  const mesa = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(mesa));
+  await bot(chat, 'inicio', `${mesa.codigo}_m${MESA}`);
+  const confirmado = await bot(chat, 'boton', `confirmar:${mesa.codigo}`);
+  const idMesa = confirmado.avisos.find((x) => x.tipo === 'pedido')?.id;
+  assert.ok(idMesa, JSON.stringify(confirmado));
+
+  const cuenta = await bot(chat, 'boton', 'cuenta');
+  assert.ok(texto(cuenta).includes(`Pedido ${mesa.codigo} — ${plata(mesa.total)}`), texto(cuenta));
+  assert.ok(!texto(cuenta).includes(dom.codigo), `el domicilio no va en la cuenta de la mesa: ${texto(cuenta)}`);
+  assert.ok(texto(cuenta).includes(`Total: ${plata(mesa.total)}`), texto(cuenta));
+
+  // Se deja todo cerrado.
+  const llamado = cuenta.avisos.find((x) => x.tipo === 'cuenta')?.id;
+  assert.equal((await accion('llamado', llamado, 'atender')).estado, 'atendido');
+  for (const id of [dom.pedido_id, idMesa]) assert.equal((await accion('pedido', id, 'cancelar')).estado, 'cancelado');
+});

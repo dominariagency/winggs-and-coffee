@@ -32,6 +32,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   De esa demo salieron los colores y el arreglo de la cuenta. La cuenta nueva solo la cubre la prueba
   automática (`test:panel`): falta verla desde el celular.
   No se publica nada: el panel solo corre en este PC.
+- **Pieza D (domicilios por Telegram con IA): construida y cerrada en el repo** el 11-nov-2026. Plan
+  en `C:\Users\MAICOL\.claude\plans\idempotent-waddling-popcorn.md`. Decisiones de Mai (9-nov):
+  - Bot **@Restaurante_practicabot** (el que ya tenía para "Wingss"), con conversación natural (IA).
+  - Menú de Demo Wings en Airtable; la IA escoge platos y cantidades, n8n pone precios y total.
+  - Domicilio $3.000, solo casco urbano de Sandoná, 30 a 40 min, efectivo o QR al recibir.
+  - Solo domicilios (recoger y reservas: "por ahora no"; las reservas son la pieza E).
+  - En el panel van en las mismas columnas, con franja y borde turquesa "🛵 DOMICILIO".
+  - El primer mensaje del bot lleva el link de la carta (`https://demo-wings.netlify.app/?domicilio=1`);
+    en ese modo la página solo se mira y no habla del QR ni del mesero (publicada el 9-nov).
+  - El bot exige dirección exacta (no solo el barrio) y teléfono de 10 dígitos (9-nov, "ambos": en
+    las instrucciones de la IA y en n8n).
+  Probada por Mai en el celular: pedido KGJ6 (9-nov) de punta a punta, con panel y avisos.
+  **Falta ver en el celular** lo arreglado después: link en el saludo, dirección solo con barrio y
+  teléfono de 9 dígitos rechazados, y link sin símbolos pegados (11-nov).
+  Lo que sigue (fallas encontradas y fases 1 a 5) está en
+  `C:\Users\MAICOL\.claude\plans\demo-wings-mejoras.md`. Decisión de Mai (11-nov): sin React; los
+  efectos visuales se recrean en CSS y JS puro.
 
 ## Qué es
 Sistema de pedidos por QR + WhatsApp para un restaurante de 3 pisos, cliente de Dominari
@@ -78,12 +95,13 @@ Un agente por flujo, cada uno con su propio contexto.
 - `npm run test:bot` → pruebas del bot de mesas sin Telegram (canal `prueba`, por `POST /webhook/wings/prueba-bot`, que solo acepta llamadas desde este PC). Crean 7 borradores reales en la mesa 12 (3 quedan "nuevo", 1 "entregado" y 3 cancelados, todos con canal prueba) y 2 Llamados atendidos; gastan ~75 llamadas de Airtable y tardan ~2 min. No correrlas en bucle.
 - `npm run panel` → sirve `panel/` en http://localhost:3001 (panel de recepción; solo funciona en este PC). `?pruebas=1` muestra también los pedidos del canal prueba.
 - `npm run test:panel` → pruebas de la API del panel y de la cuenta (`pruebas/integracion/panel.test.mjs`). Crean 4 pedidos reales en la mesa 12 (1 entregado, 3 cancelados, canal prueba) y 3 llamados atendidos; gastan ~75 llamadas de Airtable y tardan ~1,5 min (esperan 31 s para ver que Deshacer vence y ~15 s para repetir la cuenta). No correrlas en bucle.
+- `npm run test:domicilio` → pruebas de los domicilios sin Telegram ni IA (`tipo: 'domicilio'` de Pruebas del bot + API del panel). Crean 2 domicilios y 1 pedido de mesa reales en la mesa 12 (canal prueba) y 1 llamado; gastan ~40 llamadas de Airtable y tardan ~1,5 min. No correrlas en bucle. La conversación con la IA no se prueba sola (cada mensaje cuesta): la prueba Mai en el celular.
 - `npm run test:publicada` → después de cada publicación: revisa que lo publicado sea igual a `menu/` y que desde ese dominio se llegue a n8n (CORS + ngrok). No crea borradores.
 - Una sola prueba: `node --test --test-name-pattern="precios" pruebas/integracion/pedido.test.mjs`.
 - No hay compilación: la página es HTML + JS (módulos ES) sin frameworks.
 
 ## Estructura
-- `menu/`: la página. `logica.js` = lógica pura con pruebas (carrito, límites, links, URL de n8n); `app.js` = pantalla (todo el texto de Airtable se pinta como texto, nunca como HTML); `config.js` = restaurante, URL pública de n8n, canal y bot. `config.js` es público: nunca claves.
+- `menu/`: la página. `logica.js` = lógica pura con pruebas (carrito, límites, links, URL de n8n); `app.js` = pantalla (todo el texto de Airtable se pinta como texto, nunca como HTML); `config.js` = restaurante, URL pública de n8n, canal y bots (`telegramBot` mesas, `telegramBotDomicilios`). `config.js` es público: nunca claves. Modos según el link: `?mesa=N` (pedir desde la mesa; gana si vienen los dos), `?domicilio=1` (solo mirar la carta: aviso turquesa "escríbenos en el chat" con link al bot de domicilios, sin QR, mesero ni carrito; tiene que ser exactamente `1`) y sin nada (aviso de escanear el QR).
 - `panel/`: el panel de recepción, igual que `menu/`: `logica.js` = lógica pura con pruebas (columnas, colores por estado y por tiempo, botones, recordatorios, sonidos, Deshacer; los colores en sí están en `estilos.css`, y una prueba revisa que cada clase exista); `app.js` = pantalla (pregunta a n8n cada 5 s y solo repinta si algo cambió, para no perder clics); `config.js` = URL de n8n en este PC, sin claves.
 - `n8n/`: copia en JSON de los flujos publicados (ver `n8n/README.md`). La versión que manda es la de n8n; re-exportar si se cambia.
 - `qr/`: QR de la mesa 5 (`t.me/mesasdemowingsbot?start=mesa5`) en PNG y SVG, y la tarjeta para
@@ -156,6 +174,42 @@ Un agente por flujo, cada uno con su propio contexto.
     chat `prueba-...`; por ngrok da 403). `{ tipo: 'ver_sesion', chat }` devuelve la sesión.
     `{ tipo: 'estado', chat, objeto: pedido|llamado, id, accion }` llama a Cambiar estado: hace de
     recepción en las pruebas automáticas, también con pedidos de Telegram (así se prueban los avisos).
+  - `Wings · Domicilios (agente IA)` `VCDSBJG7bTqsNrGf`: el bot de domicilios (Telegram Trigger de
+    @Restaurante_practicabot; todo lo de Telegram de los domicilios vive aquí). Agente con Claude
+    Haiku (credencial "Anthropic" `VpjzoqRdROSZJbb1`, la misma de otros bots de Mai), memoria
+    `wings_dom_<chat>` (15 mensajes). "Configuracion del restaurante" tiene nombre, horario, zona,
+    costo, `link_menu` y el chat de avisos. "Leer menú" + "Armar carta" le pasan la carta de Airtable
+    (por la copia del menú). Herramientas: `Cotizar_pedido` y `Guardar_pedido` (→ Domicilio (pedido))
+    y `Avisar_al_restaurante` (cambios, cancelaciones y quejas después de confirmar → Telegram de Mai).
+    "Partir mensaje largo" (Code, sin IA): máximo 2 mensajes, cambia cualquier link de
+    demo-wings.netlify.app por `link_menu`, le quita símbolos pegados (negrita, paréntesis,
+    `[texto](link)`) y, si el cliente saluda o pide la carta y la IA no puso el link, lo agrega.
+    Se envía en Markdown antiguo con `_ * [` y la comilla invertida escapados. Entrada "Avisar estado"
+    `{ canal, chat, codigo, estado, direccion, pago, total }`: textos fijos para el cliente; la usa
+    Cambiar estado. Solo texto: a fotos o audios responde que escriba.
+  - `Wings · Domicilio (pedido)` `vIKKrDxHdc3hI9xa`: lo único que guarda domicilios.
+    `{ accion: cotizar|guardar, canal, chat, items[{ plato_id, cantidad, notas }], cliente, direccion,
+    telefono, pago: efectivo|QR, nota }` → `{ ok, resultado: cotizacion|ok|no_valido|ocupado|error,
+    codigo, pedido_id, lineas, subtotal, domicilio, total, duplicado, error, mensaje }` (`mensaje` es
+    para que la IA le explique al cliente). Mismos límites del menú web. Cotizar usa la copia del menú
+    (0 o 1 llamadas); guardar vuelve a leer los precios de Airtable y crea el pedido directo en
+    "nuevo" (Tipo domicilio, Total = productos + domicilio) con sus Líneas y la copia del panel (4 o
+    5 llamadas). Candado `domicilio:<canal>:<chat>` de 30 s, máximo 3 domicilios por chat por hora y
+    el mismo pedido en 2 min devuelve el que ya existe. "Validar": teléfono de 10 dígitos (celular
+    3XX o fijo 60X; quita el +57) y dirección de 6 a 150 caracteres con número o, si no trae número,
+    más de 3 palabras (una referencia). El costo del domicilio (3.000) está en "Validar" y en la
+    configuración del bot: cambiar los dos.
+  - Por los domicilios cambiaron: **Cambiar estado** (si el pedido es Tipo domicilio, el aviso lo
+    manda Domicilios (agente IA) por "Avisar estado", no Mesas ni Wings · Telegram), **Llamado** (la
+    cuenta solo suma `{Tipo}='mesa'`: el chat de una persona tiene el mismo número en los dos bots),
+    **Panel (guardar)** (`detalle` trae además `tipo_pedido`, `direccion`, `telefono`, `pago` y
+    `domicilio`) y **Pruebas del bot** (`{ tipo: 'domicilio', … }` llama a Domicilio (pedido) con el
+    canal prueba).
+  - `Demo restaurante - Asistente de Telegram` `z2OG6h1tl6KQtiX2` (el bot original de "Wingss", fuera
+    de la carpeta Demo Wings): **apagado y sin tocar**. Un bot de Telegram solo le manda sus mensajes
+    a un flujo: si se prende, el de domicilios deja de recibir.
+  - `Wings · Setup 6 · Campos de domicilio` `aKBHPtjyYvNdNSLW`: de un solo uso (apagado). Agregó a
+    Pedidos: Dirección, Teléfono, Pago y Domicilio.
   - `Wings · Setup 1/2/3/4`: de un solo uso, apagados.
   - Data Tables (no gastan Airtable): `wings_chats` `IcVv3u2OGtPtCstP` (sesión por chat: canal,
     chat_id, nombre, mesa, pedido_id, codigo, esperando, ultimo_mensaje, recordatorios, limites =
@@ -166,11 +220,14 @@ Un agente por flujo, cada uno con su propio contexto.
     agregar columnas a una Data Table ya creada: lo nuevo va dentro de `limites`.
 - **Airtable** (cuenta Empresa IA): base `app9xEZlxsrLvMmT5`; credencial en n8n "Airtable Demo Wings" (`SSeV7gQV2Mfd0nPR`). Tablas: Platos `tblrIaUZGkiZLqv9X`, Pedidos `tblFk9PsUDCs7B8YG`, Líneas de pedido `tblSFASQIFJI178sb`,
   Llamados `tbl5D04COU593pEt7` (cuenta / mesero). Pedidos tiene además Canal, Chat, Cliente, Nota,
-  Confirmado y Actualizado (pieza B).
+  Confirmado y Actualizado (pieza B), y Dirección, Teléfono, Pago y Domicilio (pieza D; `Tipo` es
+  mesa o domicilio).
 - **Telegram** (demo): bot `@mesasdemowingsbot`; credencial en n8n "Telegram mesasdemowings" (`deD3eCWZQsAeJ0p5`).
   Grupo "Recepción · Demo Wings": id `-5288395236`. **No se usa**: el 7-nov Mai decidió que
   recepción sea el panel en vivo (pieza C).
   Chat de Mai con el bot: `8017837007`.
+  Bot de domicilios: `@Restaurante_practicabot` (credencial en n8n "Restaurante_demo"). En BotFather
+  todavía se llama "Wingss and coffe demo": el nombre lo cambia Mai con `/setname`.
 - **Netlify** (cuenta Empresa IA): proyecto `demo-wings` → https://demo-wings.netlify.app/. No está conectado a git: Mai publica arrastrando la carpeta `menu` en la pestaña Deploys del proyecto. Plan gratis de 300 créditos y cada publicación gasta 15 → publicar solo al cerrar piezas, y luego correr `npm run test:publicada`.
 
 ## Contrato página ↔ n8n
@@ -236,6 +293,10 @@ Un agente por flujo, cada uno con su propio contexto.
 - Costo mensual en producción: servidor para n8n y plan de Airtable (el gratis no alcanza), o cambiar de base; hosting de la página sin el sello de Netlify.
 - Propuesta, precio y mensualidad para el cliente.
 - Recetas con cantidades (solo fase de inventario).
+- Domicilios (detalle en `demo-wings-mejoras.md`): nadie se entera si un flujo falla (el 9-nov la
+  clave de Anthropic dejó de servir y el bot solo decía "tuve un problema técnico"); el bot toma
+  pedidos a cualquier hora; no hay tope de mensajes por chat (cada mensaje a la IA cuesta); el
+  cliente no puede preguntar por el estado de su pedido; falta el aviso de privacidad.
 - Para producción: proveedor/conexión de WhatsApp; contadores contra abusos que resistan concurrencia; limpieza semanal (borradores de más de 1 día →
   "cancelado", sesiones y candados de más de 30 días; quitada de la demo el 8-nov); dudas en texto
   libre con IA (diseño en el plan de la pieza B, quitada de la demo el 8-nov); QR de todas las mesas; no exponer en la página el dominio ngrok que comparten los otros flujos de Mai.

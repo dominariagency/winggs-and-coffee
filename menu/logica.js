@@ -29,6 +29,11 @@ export function leerMesa(busqueda, min = 1, max = 99) {
   return mesa >= min && mesa <= max ? mesa : null;
 }
 
+// El bot de domicilios manda el menú con ?domicilio=1: la página solo se mira y el pedido se hace en el chat.
+export function leerDomicilio(busqueda) {
+  return new URLSearchParams(busqueda).get('domicilio') === '1';
+}
+
 export function limpiarNotas(texto) {
   return String(texto ?? '').replace(/\s+/g, ' ').trim().slice(0, LIMITES.notas);
 }
@@ -113,6 +118,18 @@ export function armarLinkChat(config, codigo, mesa) {
   if (config.canal === 'whatsapp') {
     if (!/^\d{8,15}$/.test(config.whatsappNumero || '')) return null;
     return `https://wa.me/${config.whatsappNumero}?text=${encodeURIComponent(`Pedido ${codigo} - Mesa ${mesa}`)}`;
+  }
+  return null;
+}
+
+// Link para volver al chat de domicilios (sin código: el pedido se arma conversando).
+export function armarLinkDomicilio(config) {
+  if (config.canal === 'telegram') {
+    const bot = config.telegramBotDomicilios || '';
+    return /^[A-Za-z0-9_]{5,32}$/.test(bot) ? `https://t.me/${bot}` : null;
+  }
+  if (config.canal === 'whatsapp') {
+    return /^\d{8,15}$/.test(config.whatsappNumero || '') ? `https://wa.me/${config.whatsappNumero}` : null;
   }
   return null;
 }

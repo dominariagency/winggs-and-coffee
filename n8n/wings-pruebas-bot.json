@@ -15,8 +15,8 @@
         -340
       ],
       "parameters": {
-        "content": "## Wings · Pruebas del bot\n`POST /webhook/wings/prueba-bot` para probar *Wings · Mesas* **sin Telegram** (canal `prueba`). Lo usa `npm run test:bot`.\n\n- `{ chat, nombre, tipo, texto, dato }` → responde lo que contestaría el bot (`respuestas`, `cerrar`, `avisos`).\n- `{ tipo: 'ver_sesion', chat }` → devuelve la fila de `wings_chats` (para revisar recordatorios).\n- `{ tipo: 'estado', chat, objeto: 'pedido' | 'llamado', id, accion }` → llama a *Wings · Cambiar estado* (hace de recepción en las pruebas automáticas; en la demo, recepción es el panel). Sirve con cualquier pedido, también los de Telegram: así se prueban los avisos en el celular.\n\n**Solo acepta llamadas hechas desde este PC** (`localhost`, sin `x-forwarded-for`): lo que entra por ngrok recibe 403.",
-        "height": 330,
+        "content": "## Wings · Pruebas del bot\n`POST /webhook/wings/prueba-bot` para probar *Wings · Mesas* **sin Telegram** (canal `prueba`). Lo usa `npm run test:bot`.\n\n- `{ chat, nombre, tipo, texto, dato }` → responde lo que contestaría el bot (`respuestas`, `cerrar`, `avisos`).\n- `{ tipo: 'ver_sesion', chat }` → devuelve la fila de `wings_chats` (para revisar recordatorios).\n- `{ tipo: 'estado', chat, objeto: 'pedido' | 'llamado', id, accion }` → llama a *Wings · Cambiar estado* (hace de recepción en las pruebas automáticas; en la demo, recepción es el panel). Sirve con cualquier pedido, también los de Telegram: así se prueban los avisos en el celular.\n- `{ tipo: 'domicilio', chat, accion: 'cotizar' | 'guardar', items, cliente, direccion, telefono, pago, nota }` → llama a *Wings · Domicilio (pedido)* con canal `prueba` (lo usa `npm run test:domicilio`).\n\n**Solo acepta llamadas hechas desde este PC** (`localhost`, sin `x-forwarded-for`): lo que entra por ngrok recibe 403.",
+        "height": 390,
         "width": 620,
         "color": 4
       }
@@ -181,8 +181,8 @@
       "typeVersion": 1.3,
       "onError": "continueRegularOutput",
       "position": [
-        880,
-        140
+        1100,
+        160
       ],
       "parameters": {
         "workflowId": {
@@ -278,8 +278,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1100,
-        140
+        1320,
+        160
       ],
       "parameters": {
         "respondWith": "json",
@@ -399,6 +399,185 @@
         "responseBody": "={{ JSON.stringify(Object.assign({ ok: !$json.error }, $json)) }}",
         "options": {}
       }
+    },
+    {
+      "id": "f9be05d8-6f2b-44af-bf7a-de41a47eecad",
+      "name": "¿Domicilio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        280
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "15c4f351-76e0-4cb2-9587-c3777af81461",
+              "leftValue": "={{ $json.body.tipo }}",
+              "rightValue": "domicilio",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "40297459-00b2-4cdd-84a4-c4f4dc045f0e",
+      "name": "Domicilio (pedido)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        1100,
+        400
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "vIKKrDxHdc3hI9xa",
+          "mode": "id",
+          "cachedResultName": "Wings · Domicilio (pedido)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "accion": "={{ $json.body.accion ?? '' }}",
+            "canal": "prueba",
+            "chat": "={{ $json.body.chat }}",
+            "items": "={{ $json.body.items ?? [] }}",
+            "cliente": "={{ $json.body.cliente ?? '' }}",
+            "direccion": "={{ $json.body.direccion ?? '' }}",
+            "telefono": "={{ $json.body.telefono ?? '' }}",
+            "pago": "={{ $json.body.pago ?? '' }}",
+            "nota": "={{ $json.body.nota ?? '' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "accion",
+              "displayName": "accion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "chat",
+              "displayName": "chat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "items",
+              "displayName": "items",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "any",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "cliente",
+              "displayName": "cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "direccion",
+              "displayName": "direccion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "telefono",
+              "displayName": "telefono",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "pago",
+              "displayName": "pago",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "nota",
+              "displayName": "nota",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "85b8e4a2-a987-466c-b71f-f5a8f4eb4b55",
+      "name": "Responder domicilio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -482,7 +661,7 @@
         ],
         [
           {
-            "node": "Agente de mesas",
+            "node": "¿Domicilio?",
             "type": "main",
             "index": 0
           }
@@ -494,6 +673,35 @@
         [
           {
             "node": "Responder estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Domicilio?": {
+      "main": [
+        [
+          {
+            "node": "Domicilio (pedido)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agente de mesas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Domicilio (pedido)": {
+      "main": [
+        [
+          {
+            "node": "Responder domicilio",
             "type": "main",
             "index": 0
           }

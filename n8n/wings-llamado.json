@@ -16,7 +16,7 @@
         -580
       ],
       "parameters": {
-        "content": "## Wings · Llamado (cuenta y mesero)\nCuando un cliente pide la cuenta o llama al mesero desde el chat. Sin nada de Telegram: lo llama *Wings · Mesas*.\n\n**Entra**: `tipo` (cuenta | mesero), `mesa`, `canal` (telegram/whatsapp/prueba), `chat`, `cliente` (todo texto).\n\n**Sale 1 item**: `resultado` (ok | error), `llamado_id`, `tipo`, `detalle`, `pedidos` [{ codigo, total, estado }], `total` y, si falla, `motivo`.\n- mesero → crea el llamado en Airtable (tabla Llamados, estado pendiente). 1 llamada.\n- cuenta → busca la última cuenta de ese chat que recepción ya atendió (lo de antes ya se cobró) y suma los pedidos confirmados después de esa cuenta, máximo 4 horas atrás (ni borradores ni cancelados). Crea el llamado con el total. 3 llamadas.\n\nEl límite de un aviso igual cada 3 minutos (15 s en el canal prueba) lo pone *Wings · Mesas* (sesión del chat). Recepción lo marca atendido con *Wings · Cambiar estado*.",
+        "content": "## Wings · Llamado (cuenta y mesero)\nCuando un cliente pide la cuenta o llama al mesero desde el chat. Sin nada de Telegram: lo llama *Wings · Mesas*.\n\n**Entra**: `tipo` (cuenta | mesero), `mesa`, `canal` (telegram/whatsapp/prueba), `chat`, `cliente` (todo texto).\n\n**Sale 1 item**: `resultado` (ok | error), `llamado_id`, `tipo`, `detalle`, `pedidos` [{ codigo, total, estado }], `total` y, si falla, `motivo`.\n- mesero → crea el llamado en Airtable (tabla Llamados, estado pendiente). 1 llamada.\n- cuenta → busca la última cuenta de ese chat que recepción ya atendió (lo de antes ya se cobró) y suma los pedidos confirmados después de esa cuenta, máximo 4 horas atrás (solo pedidos de mesa: ni domicilios, ni borradores, ni cancelados). Crea el llamado con el total. 3 llamadas.\n\nEl límite de un aviso igual cada 3 minutos (15 s en el canal prueba) lo pone *Wings · Mesas* (sesión del chat). Recepción lo marca atendido con *Wings · Cambiar estado*.",
         "height": 440,
         "width": 680,
         "color": 4
@@ -147,7 +147,7 @@
           "parameters": [
             {
               "name": "filterByFormula",
-              "value": "={{ \"AND({Canal}='\" + $('Al ser llamado').first().json.canal + \"', {Chat}='\" + String($('Al ser llamado').first().json.chat).replace(/[^A-Za-z0-9_-]/g, '') + \"', OR({Estado}='nuevo', {Estado}='en preparación', {Estado}='en camino', {Estado}='entregado'), IS_AFTER({Confirmado}, DATEADD(NOW(), -4, 'hours'))\" + ($json.records?.[0]?.fields?.Creado ? \", IS_AFTER({Confirmado}, DATETIME_PARSE('\" + String($json.records[0].fields.Creado).replace(/[^0-9TZ:.+-]/g, '') + \"'))\" : \"\") + \")\" }}"
+              "value": "={{ \"AND({Canal}='\" + $('Al ser llamado').first().json.canal + \"', {Chat}='\" + String($('Al ser llamado').first().json.chat).replace(/[^A-Za-z0-9_-]/g, '') + \"', {Tipo}='mesa', OR({Estado}='nuevo', {Estado}='en preparación', {Estado}='en camino', {Estado}='entregado'), IS_AFTER({Confirmado}, DATEADD(NOW(), -4, 'hours'))\" + ($json.records?.[0]?.fields?.Creado ? \", IS_AFTER({Confirmado}, DATETIME_PARSE('\" + String($json.records[0].fields.Creado).replace(/[^0-9TZ:.+-]/g, '') + \"'))\" : \"\") + \")\" }}"
             },
             {
               "name": "maxRecords",

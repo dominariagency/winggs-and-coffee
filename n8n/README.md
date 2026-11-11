@@ -38,11 +38,31 @@ Pruebas del bot:
 - La cuenta solo suma lo pedido después de la última cuenta atendida.
 - En el canal prueba la cuenta se repite a los 15 s.
 
+Pieza D (domicilios), exportados el 11-nov-2026:
+
+| Archivo | Flujo en n8n | Id | Entrada |
+|---|---|---|---|
+| `wings-domicilios-ia.json` | Wings · Domicilios (agente IA) | `VCDSBJG7bTqsNrGf` | Telegram Trigger de @Restaurante_practicabot + "Avisar estado" |
+| `wings-domicilio-pedido.json` | Wings · Domicilio (pedido) | `vIKKrDxHdc3hI9xa` | subflujo (cotizar y guardar) |
+
+Con la pieza D también se volvieron a exportar Cambiar estado, Llamado, Panel (guardar) y Pruebas
+del bot:
+- Cambiar estado manda el aviso de un domicilio por el bot de domicilios.
+- La cuenta de una mesa no suma domicilios.
+- Panel (guardar) copia dirección, teléfono, pago y costo del domicilio.
+- Pruebas del bot acepta `tipo: 'domicilio'`.
+
+El bot de domicilios usa las credenciales "Restaurante_demo" (Telegram) y "Anthropic" (la IA). En
+"Configuracion del restaurante" están los datos del local, el link de la carta y el chat de Telegram
+al que llegan los avisos (no son claves).
+
 Al importarlos en otra instancia, los subflujos cambian de id. Hay que volver a elegir el flujo en
 cada nodo "Execute Workflow":
 - Mesas, Pedido, Recordar, Llamado, Cambiar estado y Telegram.
 - Panel (guardar), que lo usan Pedido, Llamado, Cambiar estado y Setup 5.
 - Cambiar estado dentro de Panel (API).
+- Domicilio (pedido), que lo usan las dos herramientas del bot de domicilios y Pruebas del bot.
+- Domicilios (agente IA) dentro de Cambiar estado.
 
 También hay que crear las Data Tables `wings_chats`, `wings_candados` y `wings_panel` (columnas en
 CLAUDE.md).

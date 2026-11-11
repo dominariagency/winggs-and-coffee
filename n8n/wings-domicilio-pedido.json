@@ -1,0 +1,1232 @@
+{
+  "name": "Wings · Domicilio (pedido)",
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "nodes": [
+    {
+      "id": "40483acb-071e-46d5-ba77-ad9c23285059",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -560
+      ],
+      "parameters": {
+        "content": "## Wings · Domicilio (pedido)\nLo único que guarda domicilios. Lo llaman las herramientas de la IA de *Wings · Domicilios (agente IA)* (Cotizar_pedido y Guardar_pedido) y *Wings · Pruebas del bot* (canal prueba).\n\n**Entra**: `accion` (cotizar | guardar), `canal` (telegram | whatsapp | prueba), `chat`, `items` [{ plato_id, cantidad, notas }] y, para guardar, `cliente`, `direccion`, `telefono`, `pago` (efectivo | QR) y `nota`.\n\n**Sale 1 item**: `ok`, `resultado` (cotizacion | ok | no_valido | ocupado | error), `codigo`, `pedido_id`, `lineas`, `subtotal`, `domicilio`, `total`, `duplicado`, `error` y `mensaje` (para que la IA le explique al cliente).\n\n- Precios: nunca los pone la IA. cotizar usa la copia del menú (0 o 1 llamadas a Airtable); guardar los vuelve a leer de Airtable.\n- guardar: candado `domicilio:<canal>:<chat>` (30 s), máximo 3 domicilios por chat por hora, el mismo pedido en 2 min devuelve el que ya existe. Crea el pedido directo en \"nuevo\" (Tipo domicilio, Total = productos + domicilio), sus Líneas de pedido y la copia del panel. 4 o 5 llamadas.\n- El costo del domicilio (3.000) está en *Validar*: es el mismo de la configuración del bot.",
+        "height": 480,
+        "width": 780,
+        "color": 4
+      }
+    },
+    {
+      "id": "0d9f3c37-29c4-4e99-afb1-902ae1357b29",
+      "name": "Al ser llamado",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "accion",
+              "type": "string"
+            },
+            {
+              "name": "canal",
+              "type": "string"
+            },
+            {
+              "name": "chat",
+              "type": "string"
+            },
+            {
+              "name": "items",
+              "type": "any"
+            },
+            {
+              "name": "cliente",
+              "type": "string"
+            },
+            {
+              "name": "direccion",
+              "type": "string"
+            },
+            {
+              "name": "telefono",
+              "type": "string"
+            },
+            {
+              "name": "pago",
+              "type": "string"
+            },
+            {
+              "name": "nota",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "44bfa243-020d-48b5-b445-41a8f3ea4590",
+      "name": "Validar",
+      "notes": "Why Code: ~15 reglas de validación (platos, cantidades, notas, datos de entrega) y armar las fórmulas de Airtable; con IF/Set serían decenas de nodos. Igual que \"Validar pedido\" del pedido web.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Revisa lo que llega (de la IA o de las pruebas). Nunca se confía en precios: solo ids de plato, cantidades y notas.\nconst ent = $input.first().json;\nconst LIMITES = { lineas: 20, cantidad: 20, unidades: 100, notas: 120 }; // iguales al menú web y a \"Validar pedido\"\nconst COSTO_DOMICILIO = 3000; // el mismo de \"Configuración\" en Wings · Domicilios (agente IA): si cambia, cambiar los dos\nconst ID_PLATO = /^rec[A-Za-z0-9]{14}$/;\nconst malo = (error, mensaje, extra = {}) => [{ json: { valido: false, error, mensaje, ...extra } }];\nconst limpiar = (t) => String(t ?? '').replace(/[\\u0000-\\u001F\\u007F]/g, ' ').replace(/\\s+/g, ' ').trim();\n\nconst accion = String(ent.accion ?? '');\nif (!['cotizar', 'guardar'].includes(accion)) return malo('entrada_invalida', 'La acción debe ser cotizar o guardar.');\nconst canal = String(ent.canal ?? '');\nif (!['telegram', 'whatsapp', 'prueba'].includes(canal)) return malo('entrada_invalida', 'Canal no válido.');\nconst chat = String(ent.chat ?? '');\nif (!/^[A-Za-z0-9_-]{1,64}$/.test(chat)) return malo('entrada_invalida', 'Chat no válido.');\n\n// La IA a veces manda la lista como texto JSON o envuelta en { items: [...] }.\nlet items = ent.items;\nif (typeof items === 'string') { try { items = JSON.parse(items); } catch { items = null; } }\nif (items && !Array.isArray(items) && Array.isArray(items.items)) items = items.items;\nif (!Array.isArray(items) || !items.length) return malo('pedido_vacio', 'El pedido no tiene platos.');\nif (items.length > LIMITES.lineas) return malo('pedido_invalido', `Máximo ${LIMITES.lineas} platos distintos por pedido.`);\n\nconst limpios = [];\nfor (const it of items) {\n  if (!it || typeof it !== 'object') return malo('pedido_invalido', 'Hay un plato que no entiendo.');\n  const plato_id = String(it.plato_id ?? '');\n  if (!ID_PLATO.test(plato_id)) return malo('pedido_invalido', 'Hay un plato que no está en la carta: usa el id que trae la carta.');\n  const cantidad = Number(it.cantidad);\n  if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > LIMITES.cantidad) {\n    return malo('pedido_invalido', `La cantidad de cada plato debe ser de 1 a ${LIMITES.cantidad}.`);\n  }\n  const notas = limpiar(it.notas);\n  if (notas.length > LIMITES.notas) return malo('pedido_invalido', `Las notas de cada plato pueden tener máximo ${LIMITES.notas} caracteres.`);\n  limpios.push({ plato_id, cantidad, notas });\n}\nif (limpios.reduce((s, l) => s + l.cantidad, 0) > LIMITES.unidades) {\n  return malo('pedido_invalido', `Máximo ${LIMITES.unidades} unidades por pedido. Para pedidos grandes, que hable con el restaurante.`);\n}\n\nconst base = { valido: true, accion, canal, chat, items: limpios, costo_domicilio: COSTO_DOMICILIO };\nif (accion === 'cotizar') return [{ json: base }];\n\n// Guardar: los datos de entrega.\nconst cliente = limpiar(ent.cliente);\nconst direccion = limpiar(ent.direccion);\n// Teléfono de Colombia: 10 dígitos (celular 3XX o fijo 60X). Si viene con +57 o 57 adelante, se quita.\nlet telefono = String(ent.telefono ?? '').replace(/\\D/g, '');\nif (telefono.length === 12 && telefono.startsWith('57')) telefono = telefono.slice(2);\nconst p = limpiar(ent.pago).toLowerCase();\nconst pago = p.includes('efectivo') ? 'efectivo' : /\\bqr\\b/.test(p) ? 'QR' : '';\nconst nota = limpiar(ent.nota);\nconst faltan = [];\nif (!/[a-záéíóúñü]{2,}/i.test(cliente) || cliente.length > 60) faltan.push('nombre');\n// Solo el barrio (\"Barrio obrero\") no sirve para encontrar la casa: sin ningún número, la dirección necesita\n// más de 3 palabras (una referencia, por ejemplo \"barrio Obrero, frente a la tienda\").\nconst palabras = direccion.split(/[^0-9a-záéíóúñü]+/i).filter(Boolean).length;\nif (direccion.length < 6 || direccion.length > 150 || !/[a-záéíóúñü]/i.test(direccion)\n  || (!/\\d/.test(direccion) && palabras <= 3)) {\n  faltan.push('dirección exacta (calle o carrera con número, o una referencia para encontrar la casa, y el barrio)');\n}\nif (!/^(3\\d{9}|60\\d{8})$/.test(telefono)) faltan.push('teléfono de 10 dígitos (celular 3XX o fijo 60X)');\nif (!pago) faltan.push('medio de pago (efectivo o QR)');\nif (nota.length > 200) faltan.push('nota (máximo 200 caracteres)');\nif (faltan.length) return malo('datos_invalidos', `Falta o no es válido: ${faltan.join(', ')}.`, { faltan });\n\n// Código del pedido: 5 candidatos sin las letras que se confunden (igual que en el pedido de la web).\nconst ALFABETO = 'ACDEFGHJKMNPQRTUVWXY34679';\nconst azar = (n) => {\n  if (globalThis.crypto?.getRandomValues) { const a = new Uint32Array(1); globalThis.crypto.getRandomValues(a); return a[0] % n; }\n  return Math.floor(Math.random() * n);\n};\nconst candidatos = new Set();\nwhile (candidatos.size < 5) candidatos.add(Array.from({ length: 4 }, () => ALFABETO[azar(ALFABETO.length)]).join(''));\nconst lista = [...candidatos];\nconst ids = [...new Set(limpios.map((l) => l.plato_id))];\nreturn [{ json: {\n  ...base,\n  datos: { cliente, direccion, telefono, pago, nota },\n  candidatos: lista,\n  clave: `domicilio:${canal}:${chat}`,\n  // Seguro: canal sale de una lista, chat y los ids pasaron su patrón y los candidatos salen del alfabeto.\n  // Una consulta trae los pedidos abiertos con algún candidato y los domicilios de este chat de la última hora.\n  formula_revisar: `OR(AND(OR(${lista.map((c) => `{Código}='${c}'`).join(',')}),NOT({Estado}='entregado'),NOT({Estado}='cancelado')),AND({Tipo}='domicilio',{Canal}='${canal}',{Chat}='${chat}',IS_AFTER({Creado},DATEADD(NOW(),-1,'hours'))))`,\n  formula_platos: `OR(${ids.map((id) => `RECORD_ID()='${id}'`).join(',')})`,\n} }];"
+      }
+    },
+    {
+      "id": "e8143306-dcbb-4fd5-b849-f24532476611",
+      "name": "¿Válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "532d9f5a-beae-4b10-bb8d-28285b866923",
+              "leftValue": "={{ $json.valido === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0fe5f44b-5957-4965-a675-0247892ea678",
+      "name": "¿Guardar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "85de1532-0b14-44ca-b8ff-86db6be4c846",
+              "leftValue": "={{ $json.accion }}",
+              "rightValue": "guardar",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "221dd7a8-072f-40ef-9f01-be3011a8f26b",
+      "name": "Leer menú",
+      "notes": "Why HTTP: la copia del menú de Wings · Menú (GET) (máx. 2 min, como máximo 1 llamada a Airtable). Es la misma que ve la web.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        880,
+        -320
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://localhost:5678/webhook/wings/menu",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "fbeae53c-2bd9-461d-b6ce-1e796a6df6ff",
+      "name": "Cotizar",
+      "notes": "Why Code: cruzar los platos con el menú, revisar agotados y sumar línea por línea; con nodos nativos serían Split Out + Merge + Summarize + IF.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -320
+      ],
+      "parameters": {
+        "jsCode": "// Precios de la copia del menú (máx. 2 min, la misma que ve la web). La IA arma el resumen con esto, nunca con sus cuentas.\nconst v = $('Validar').first().json;\nconst menu = $input.first().json;\nif (menu.ok !== true || !Array.isArray(menu.platos)) {\n  return [{ json: { ok: false, resultado: 'error', error: 'menu', mensaje: 'No pude leer el menú. Intenta de nuevo en un momento.' } }];\n}\nconst porId = new Map(menu.platos.map((p) => [p.id, p]));\nconst noDisponibles = [...new Set(v.items\n  .filter((it) => !porId.has(it.plato_id) || !(Number(porId.get(it.plato_id).precio) > 0))\n  .map((it) => it.plato_id))];\nif (noDisponibles.length) {\n  return [{ json: { ok: false, resultado: 'no_valido', error: 'plato_no_disponible', platos: noDisponibles,\n    mensaje: 'Algún plato no está en la carta. Ofrécele otro de la carta.' } }];\n}\nconst agotados = [...new Set(v.items.filter((it) => porId.get(it.plato_id).agotado === true).map((it) => it.plato_id))];\nif (agotados.length) {\n  return [{ json: { ok: false, resultado: 'no_valido', error: 'agotado', platos: agotados,\n    mensaje: `Se agotó: ${agotados.map((id) => porId.get(id).nombre).join(', ')}. Ofrécele otra cosa de la carta.` } }];\n}\nconst lineas = v.items.map((it) => {\n  const p = porId.get(it.plato_id);\n  const precio = Math.round(Number(p.precio));\n  return { plato_id: it.plato_id, nombre: p.nombre, cantidad: it.cantidad, precio_unitario: precio, subtotal: precio * it.cantidad, notas: it.notas };\n});\nconst subtotal = lineas.reduce((s, l) => s + l.subtotal, 0);\nreturn [{ json: { ok: true, resultado: 'cotizacion', lineas, subtotal, domicilio: v.costo_domicilio, total: subtotal + v.costo_domicilio } }];"
+      }
+    },
+    {
+      "id": "1d69f271-b9c7-4c65-9608-0822fff7f57d",
+      "name": "Tomar candado",
+      "notes": "Dos llamadas casi al mismo tiempo (la IA a veces repite la herramienta): solo una guarda.",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "onError": "continueErrorOutput",
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "v8yZTVutJzUwtqBD",
+          "cachedResultName": "wings_candados"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "clave": "={{ $json.clave }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "clave",
+              "displayName": "clave",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9fc00b52-28e3-45b9-96bf-806275be6d27",
+      "name": "Ver candado",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "v8yZTVutJzUwtqBD",
+          "cachedResultName": "wings_candados"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "clave",
+              "condition": "eq",
+              "keyValue": "={{ $json.clave }}"
+            },
+            {
+              "keyName": "createdAt",
+              "condition": "gte",
+              "keyValue": "={{ $now.minus({ seconds: 30 }).toISO() }}"
+            }
+          ]
+        },
+        "limit": 1,
+        "orderBy": true,
+        "orderByColumn": "id",
+        "orderByDirection": "ASC"
+      }
+    },
+    {
+      "id": "3249d05c-d553-45e0-8c98-c89182141bc6",
+      "name": "¿Gané el candado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "436bad5a-9dd9-471f-a2a4-ea24c124fe6c",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "={{ $('Tomar candado').first().json.id }}",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "353e4ff2-3e81-42d1-8e18-a3d2abbfea06",
+      "name": "Revisar códigos y chat",
+      "notes": "Why HTTP: igual que el resto del proyecto (filterByFormula en una sola llamada).",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        1540,
+        -100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filterByFormula",
+              "value": "={{ $('Validar').first().json.formula_revisar }}"
+            },
+            {
+              "name": "pageSize",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "380cc094-55d7-4d02-9493-3a2721a11844",
+      "name": "Elegir código",
+      "notes": "Why Code: tope por chat, pedido repetido (comparar líneas) y código libre en un solo paso; igual que \"Elegir código\" del pedido web.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Tope de domicilios por chat, pedido repetido (si la IA lo guarda dos veces) y un código libre.\nconst v = $('Validar').first().json;\nconst registros = $input.first().json.records || [];\nconst MAX_POR_HORA = 3;\nconst ahora = Date.now();\nconst deEsteChat = registros.filter((r) => {\n  const f = r.fields || {};\n  return f['Tipo'] === 'domicilio' && f['Canal'] === v.canal && f['Chat'] === v.chat && f['Estado'] !== 'cancelado'\n    && ahora - Date.parse(f['Creado'] || '') < 60 * 60 * 1000;\n});\n// El mismo pedido (platos, cantidades, notas y dirección) guardado hace menos de 2 min: se devuelve ese, no se crea otro.\nconst firma = (lineas) => JSON.stringify((lineas || []).map((l) => [l.plato_id, l.cantidad, l.notas || '']));\nconst repetido = deEsteChat.find((r) => {\n  let lineas = [];\n  try { lineas = JSON.parse(r.fields['Líneas JSON'] || '[]'); } catch { lineas = []; }\n  return ahora - Date.parse(r.fields['Creado'] || '') < 2 * 60 * 1000\n    && firma(lineas) === firma(v.items) && (r.fields['Dirección'] || '') === v.datos.direccion;\n});\nif (repetido) return [{ json: { siguiente: 'duplicado', registro: repetido } }];\nif (deEsteChat.length >= MAX_POR_HORA) {\n  return [{ json: { siguiente: 'no_valido', error: 'muchos_domicilios',\n    mensaje: `Este chat ya tiene ${MAX_POR_HORA} domicilios en la última hora. Para otro pedido, que hable con el restaurante.` } }];\n}\nconst usados = new Set(registros\n  .filter((r) => !['entregado', 'cancelado'].includes(r.fields?.['Estado']))\n  .map((r) => r.fields?.['Código']));\nconst codigo = v.candidatos.find((c) => !usados.has(c));\nif (!codigo) return [{ json: { siguiente: 'no_valido', error: 'sin_codigo', mensaje: 'No pude generar el código del pedido. Intenta de nuevo.' } }];\nreturn [{ json: { siguiente: 'crear', codigo, formula_platos: v.formula_platos } }];"
+      }
+    },
+    {
+      "id": "6647c2cf-3d0f-4c8f-92fd-86ad5b7a443c",
+      "name": "¿Crear?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0f623e82-5542-4cb2-85b0-68224c886fae",
+              "leftValue": "={{ $json.siguiente }}",
+              "rightValue": "crear",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0609055e-4d7e-4b03-8cce-d883a96977ce",
+      "name": "¿Duplicado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "184775c3-593e-4c3f-b157-55f191f7f8fb",
+              "leftValue": "={{ $json.siguiente }}",
+              "rightValue": "duplicado",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0c93bb48-52b6-441a-9db3-217e4a606d22",
+      "name": "Leer platos",
+      "notes": "Why HTTP: precios de Airtable al guardar (nunca los de la IA), igual que el pedido de la web.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        2200,
+        -260
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblrIaUZGkiZLqv9X",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filterByFormula",
+              "value": "={{ $json.formula_platos }}"
+            },
+            {
+              "name": "pageSize",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "158d18a7-1790-400f-911f-c1b2b7850b03",
+      "name": "Calcular domicilio",
+      "notes": "Why Code: igual que \"Calcular pedido\" del pedido web: precios de Airtable, agotados, total con domicilio y el registro para Pedidos.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        -260
+      ],
+      "parameters": {
+        "jsCode": "// Precios de Airtable (nunca de la IA), agotados, total con domicilio y el registro para Pedidos.\nconst v = $('Validar').first().json;\nconst { codigo } = $('Elegir código').first().json;\nconst registros = $input.first().json.records || [];\nconst porId = new Map(registros.map((r) => [r.id, r.fields || {}]));\n// Airtable no manda las casillas desmarcadas: si falta 'Activo', el plato no está activo.\nconst precioDe = (f) => Math.round(Number(f['Precio']));\nconst noDisponibles = new Set();\nconst agotados = new Set();\nfor (const it of v.items) {\n  const f = porId.get(it.plato_id);\n  if (!f || f['Activo'] !== true || !f['Nombre'] || !(precioDe(f) > 0)) noDisponibles.add(it.plato_id);\n  else if (f['Agotado'] === true) agotados.add(it.plato_id);\n}\nif (noDisponibles.size) {\n  return [{ json: { valido: false, error: 'plato_no_disponible', platos: [...noDisponibles],\n    mensaje: 'Algún plato ya no está en la carta. Ofrécele otro de la carta.' } }];\n}\nif (agotados.size) {\n  const nombres = [...agotados].map((id) => porId.get(id)['Nombre']).join(', ');\n  return [{ json: { valido: false, error: 'agotado', platos: [...agotados],\n    mensaje: `Se agotó: ${nombres}. Ofrécele otra cosa de la carta.` } }];\n}\nconst lineas = v.items.map((it) => {\n  const f = porId.get(it.plato_id);\n  const precio = precioDe(f);\n  return { plato_id: it.plato_id, nombre: f['Nombre'], cantidad: it.cantidad, precio_unitario: precio,\n    subtotal: precio * it.cantidad, notas: it.notas };\n});\nconst subtotal = lineas.reduce((s, l) => s + l.subtotal, 0);\nconst domicilio = v.costo_domicilio;\nconst total = subtotal + domicilio;\nconst resumen = lineas.map((l) => `${l.cantidad}× ${l.nombre}${l.notas ? ` — ${l.notas}` : ''}`).join('\\n');\nconst ahora = new Date().toISOString();\nconst d = v.datos;\nreturn [{ json: {\n  valido: true, codigo, lineas, subtotal, domicilio, total,\n  // El cliente ya dijo que sí en el chat: el domicilio entra directo en \"nuevo\" (sin borrador).\n  // typecast: false para que un error de escritura no cree opciones nuevas en Airtable.\n  cuerpo: { typecast: false, records: [{ fields: {\n    'Código': codigo,\n    'Tipo': 'domicilio',\n    'Estado': 'nuevo',\n    'Total': total,\n    'Domicilio': domicilio,\n    'Creado': ahora,\n    'Confirmado': ahora,\n    'Actualizado': ahora,\n    'Líneas JSON': JSON.stringify(lineas),\n    'Resumen': resumen,\n    'Canal': v.canal,\n    'Chat': v.chat,\n    'Cliente': d.cliente,\n    'Dirección': d.direccion,\n    'Teléfono': d.telefono,\n    'Pago': d.pago,\n    'Nota': d.nota,\n  } }] },\n} }];"
+      }
+    },
+    {
+      "id": "ca66a294-e5d3-43cb-8c45-aa1683fbdb33",
+      "name": "¿Calculado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        -260
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "03388bbe-de4b-4f52-863e-6fff51f20e05",
+              "leftValue": "={{ $json.valido === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e5248895-cb4e-481b-8712-2e635d08d626",
+      "name": "Crear pedido",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueErrorOutput",
+      "position": [
+        2860,
+        -320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.cuerpo) }}",
+        "options": {}
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "d7b72e73-d33b-4f7e-8538-4df680d719ae",
+      "name": "Copia del panel",
+      "notes": "Copia en wings_panel para el panel de recepción. Sin esperar: deja pasar los datos de Crear pedido tal cual.",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "onError": "continueRegularOutput",
+      "position": [
+        3080,
+        -320
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "uJgH6IbjMWiCrj8G",
+          "mode": "id",
+          "cachedResultName": "Wings · Panel (guardar)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tipo": "pedido",
+            "registro": "={{ $json.records?.[0] ?? {} }}",
+            "estado_anterior": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "registro",
+              "displayName": "registro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "estado_anterior",
+              "displayName": "estado_anterior",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "a55a4782-397d-457a-b255-91507fc63878",
+      "name": "Preparar líneas",
+      "notes": "Why Code: arma los registros de Líneas de pedido y los parte en lotes de 10 (límite de Airtable), igual que en Wings · Pedido (borrador).",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        -320
+      ],
+      "parameters": {
+        "jsCode": "// Las Líneas de pedido del domicilio (con los precios que calculó n8n), en lotes de 10 (límite de Airtable).\nconst pedido = $input.first().json.records?.[0];\nconst { lineas } = $('Calcular domicilio').first().json;\nconst records = (lineas || []).map((l) => ({ fields: {\n  'Detalle': `${l.cantidad}× ${l.nombre}`,\n  'Pedido': [pedido.id],\n  'Plato': [l.plato_id],\n  'Cantidad': l.cantidad,\n  'Precio unitario': l.precio_unitario,\n  'Subtotal': l.subtotal,\n  'Notas': l.notas || '',\n} }));\nconst lotes = [];\nfor (let i = 0; i < records.length; i += 10) {\n  lotes.push({ json: { cuerpo: { typecast: false, records: records.slice(i, i + 10) } } });\n}\nreturn lotes;"
+      }
+    },
+    {
+      "id": "b2ae9d85-6df1-4943-beca-c2c1e0cee9d3",
+      "name": "Crear líneas",
+      "notes": "Si fallan las líneas, el pedido igual quedó (tiene Líneas JSON).",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        3520,
+        -320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblSFASQIFJI178sb",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.cuerpo) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 250
+            }
+          }
+        }
+      },
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "SSeV7gQV2Mfd0nPR",
+          "name": "Airtable Demo Wings"
+        }
+      }
+    },
+    {
+      "id": "e63baca4-43f3-40ff-931e-c44ec0df3d09",
+      "name": "Guardado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "executeOnce": true,
+      "position": [
+        3740,
+        -320
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9344d12b-75f9-4bd4-b9e0-ccac4c0831e3",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "523bdcef-c5df-49bd-b5f6-8c9931f903c8",
+              "name": "resultado",
+              "value": "ok",
+              "type": "string"
+            },
+            {
+              "id": "8641b9d1-bfa3-458f-bbdf-ac118e4ca25f",
+              "name": "duplicado",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "4aef6312-8626-48b8-a8ee-e8280f9ac49e",
+              "name": "codigo",
+              "value": "={{ $('Calcular domicilio').first().json.codigo }}",
+              "type": "string"
+            },
+            {
+              "id": "fc40649f-063f-4e33-8e6e-54634697e431",
+              "name": "pedido_id",
+              "value": "={{ $('Crear pedido').first(0).json.records?.[0]?.id ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "5c091740-783e-48dd-a5c2-243e52210212",
+              "name": "lineas",
+              "value": "={{ $('Calcular domicilio').first().json.lineas }}",
+              "type": "array"
+            },
+            {
+              "id": "f0072c31-f8a8-4667-a2af-70b7c6f6e803",
+              "name": "subtotal",
+              "value": "={{ $('Calcular domicilio').first().json.subtotal }}",
+              "type": "number"
+            },
+            {
+              "id": "9541b0a1-9dca-4b9b-9975-93b3d4a0c511",
+              "name": "domicilio",
+              "value": "={{ $('Calcular domicilio').first().json.domicilio }}",
+              "type": "number"
+            },
+            {
+              "id": "8c69093f-e5ea-4939-93ff-5ef2f8579fa3",
+              "name": "total",
+              "value": "={{ $('Calcular domicilio').first().json.total }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "03ceb6dd-60b8-47ba-bbd9-e362f4ad1831",
+      "name": "Duplicado",
+      "notes": "El mismo pedido ya se guardó hace menos de 2 min: se devuelve ese (la IA no crea otro).",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2420,
+        40
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4cf547ca-bd11-4d77-8049-8b41046c853d",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "87d44f27-2f39-44a9-af4f-70da63123721",
+              "name": "resultado",
+              "value": "ok",
+              "type": "string"
+            },
+            {
+              "id": "c81b084c-2278-4fa0-b83b-57063284c53b",
+              "name": "duplicado",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "283f2850-b923-42e8-a038-598c6c9f9b00",
+              "name": "codigo",
+              "value": "={{ $json.registro.fields['Código'] }}",
+              "type": "string"
+            },
+            {
+              "id": "a0459b14-5825-4890-bedb-d451325f22a1",
+              "name": "pedido_id",
+              "value": "={{ $json.registro.id }}",
+              "type": "string"
+            },
+            {
+              "id": "77324f50-66eb-4595-9c98-e96b8989ecde",
+              "name": "lineas",
+              "value": "={{ JSON.parse($json.registro.fields['Líneas JSON'] || '[]') }}",
+              "type": "array"
+            },
+            {
+              "id": "4eb33646-edb8-40ae-b13a-fa7ae77fe3ef",
+              "name": "subtotal",
+              "value": "={{ (Number($json.registro.fields.Total) || 0) - (Number($json.registro.fields.Domicilio) || 0) }}",
+              "type": "number"
+            },
+            {
+              "id": "96f138f1-4043-4654-8ce0-8cd509781862",
+              "name": "domicilio",
+              "value": "={{ Number($json.registro.fields.Domicilio) || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "561dee62-e6e8-4135-ac23-b243c4225bd6",
+              "name": "total",
+              "value": "={{ Number($json.registro.fields.Total) || 0 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a434c2bd-fef1-41f0-a575-89d36c43f7f6",
+      "name": "No válido",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2860,
+        120
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2b14ec32-9b6e-43fe-82a9-88e54a078909",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "f9ce16e0-d136-4577-8b50-1355a2766b34",
+              "name": "resultado",
+              "value": "no_valido",
+              "type": "string"
+            },
+            {
+              "id": "6910b948-f83f-4d86-904d-942e8898318e",
+              "name": "error",
+              "value": "={{ $json.error ?? 'pedido_invalido' }}",
+              "type": "string"
+            },
+            {
+              "id": "b8d176b2-25b1-4ec8-b225-73a3c1f928f0",
+              "name": "mensaje",
+              "value": "={{ $json.mensaje ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "643fdfcb-687e-4feb-8b64-be71f7c9ffc6",
+              "name": "platos",
+              "value": "={{ $json.platos ?? $json.faltan ?? [] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "caa33daa-ae4a-46c2-970f-d9dc63c275d0",
+      "name": "Ocupado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1540,
+        200
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2603a091-99b3-4146-8641-56b67160eead",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "a141c202-e31e-4441-86d4-274719c976d2",
+              "name": "resultado",
+              "value": "ocupado",
+              "type": "string"
+            },
+            {
+              "id": "8ea468f9-0c4d-42a5-9e7c-b84270396101",
+              "name": "error",
+              "value": "ocupado",
+              "type": "string"
+            },
+            {
+              "id": "6eff4e5c-7a57-47ec-be27-a59e8ecbe2ec",
+              "name": "mensaje",
+              "value": "Este pedido ya se está guardando. No lo guardes otra vez: espera unos segundos.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8d8e4956-0a08-4427-803d-37edaf0943b7",
+      "name": "Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "executeOnce": true,
+      "position": [
+        2860,
+        320
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7f966d0e-f63d-4d71-8db3-520e4c282b65",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "4964869d-2483-424f-89cc-ca8c01f6c69b",
+              "name": "resultado",
+              "value": "error",
+              "type": "string"
+            },
+            {
+              "id": "0ce844f3-c27c-4489-85f0-d91b64c089d5",
+              "name": "error",
+              "value": "tecnico",
+              "type": "string"
+            },
+            {
+              "id": "53b6041a-becb-4b41-912c-45d6c770404c",
+              "name": "mensaje",
+              "value": "Tuve un problema técnico y no quedó guardado. Pide al cliente que intente de nuevo en un momento.",
+              "type": "string"
+            },
+            {
+              "id": "a858be14-9e10-4baf-8c96-2e0cdb1dbaa3",
+              "name": "motivo",
+              "value": "={{ typeof $json.error === 'string' ? $json.error : ($json.error?.message || $json.message || '') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Al ser llamado": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar": {
+      "main": [
+        [
+          {
+            "node": "¿Válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Válido?": {
+      "main": [
+        [
+          {
+            "node": "¿Guardar?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Guardar?": {
+      "main": [
+        [
+          {
+            "node": "Tomar candado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Leer menú",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer menú": {
+      "main": [
+        [
+          {
+            "node": "Cotizar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tomar candado": {
+      "main": [
+        [
+          {
+            "node": "Ver candado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver candado": {
+      "main": [
+        [
+          {
+            "node": "¿Gané el candado?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Gané el candado?": {
+      "main": [
+        [
+          {
+            "node": "Revisar códigos y chat",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ocupado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revisar códigos y chat": {
+      "main": [
+        [
+          {
+            "node": "Elegir código",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Elegir código": {
+      "main": [
+        [
+          {
+            "node": "¿Crear?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Crear?": {
+      "main": [
+        [
+          {
+            "node": "Leer platos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Duplicado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Duplicado?": {
+      "main": [
+        [
+          {
+            "node": "Duplicado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer platos": {
+      "main": [
+        [
+          {
+            "node": "Calcular domicilio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular domicilio": {
+      "main": [
+        [
+          {
+            "node": "¿Calculado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Calculado?": {
+      "main": [
+        [
+          {
+            "node": "Crear pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear pedido": {
+      "main": [
+        [
+          {
+            "node": "Copia del panel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copia del panel": {
+      "main": [
+        [
+          {
+            "node": "Preparar líneas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar líneas": {
+      "main": [
+        [
+          {
+            "node": "Crear líneas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear líneas": {
+      "main": [
+        [
+          {
+            "node": "Guardado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

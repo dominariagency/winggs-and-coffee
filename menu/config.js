@@ -12,6 +12,7 @@ export const CONFIG = {
   // Chat donde el cliente confirma el pedido: 'telegram' (demo) o 'whatsapp' (producción).
   canal: 'telegram',
   telegramBot: 'mesasdemowingsbot', // usuario del bot sin @
+  telegramBotDomicilios: 'Restaurante_practicabot', // bot de domicilios (abre la página con ?domicilio=1)
   whatsappNumero: '',  // con indicativo, sin + ni espacios, ej. '573001234567'
 
   // Rango de mesas que acepta la web. Las mesas que existen de verdad las valida n8n.

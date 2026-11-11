@@ -17,6 +17,12 @@ import {
   lineasDe,
   tipoLlamado,
   iconoLlamado,
+  esDomicilio,
+  tituloPedido,
+  botonesDe,
+  nombreEstado,
+  formatoTelefono,
+  textoPago,
   idsParaSonar,
   sonidoPorLlegada,
   debeRecordarConSonido,
@@ -98,8 +104,31 @@ test('cada color que usa la pantalla existe en estilos.css', () => {
     '.boton--entregado', // ✅ Atendido
     ...['cuenta', 'mesero'].map((tipo) => `.llamado--${tipoLlamado({ detalle: { tipo } })}`),
     ...[12, 25].map((min) => `.espera--${colorEspera(min)}`), // la de menos de 10 min es la blanca normal
+    '.tarjeta--domicilio', '.tarjeta__franja', '.tarjeta__entrega',
   ];
   for (const clase of clases) assert.ok(css.includes(`${clase} {`), `falta ${clase} en estilos.css`);
+});
+
+test('domicilio: título, botones, estado, teléfono y pago', () => {
+  const dom = { ...pedido('recD', 'en preparación', 2), mesa: 0, detalle: { tipo_pedido: 'domicilio', telefono: '3130000000', pago: 'QR' } };
+  const mesa = { ...pedido('recM', 'en preparación', 2), mesa: 5, detalle: {} };
+  assert.equal(esDomicilio(dom), true);
+  assert.equal(esDomicilio(mesa), false);
+  assert.equal(esDomicilio(null), false);
+  assert.equal(tituloPedido(dom), '🛵 Domicilio');
+  assert.equal(tituloPedido(mesa), 'Mesa 5');
+  assert.deepEqual(botonesDe(dom).map((b) => b.texto), ['🛵 Va en camino']);
+  assert.deepEqual(botonesDe(mesa).map((b) => b.texto), ['🍗 Va para la mesa']);
+  assert.deepEqual(botonesDe(dom).map((b) => [b.accion, b.color]), [['enviar', 'camino']], 'la acción y el color no cambian');
+  assert.deepEqual(botonesDe({ ...dom, estado: 'nuevo' }).map((b) => b.accion), ['preparar', 'cancelar']);
+  assert.equal(nombreEstado({ ...dom, estado: 'en camino' }), 'En camino');
+  assert.equal(nombreEstado({ ...mesa, estado: 'en camino' }), 'Va para la mesa');
+  assert.equal(nombreEstado(dom), 'En preparación');
+  assert.equal(formatoTelefono('3130000000'), '313 000 0000');
+  assert.equal(formatoTelefono('+57 313-000-0000'), '573130000000', 'lo que no tiene 10 dígitos va tal cual');
+  assert.equal(textoPago('efectivo'), '💵 Paga en efectivo');
+  assert.equal(textoPago('QR'), '📱 Paga con QR');
+  assert.equal(textoPago(''), '');
 });
 
 test('recordatorio: pedido nuevo o llamado con 3 min o más sin tocar', () => {

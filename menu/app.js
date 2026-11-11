@@ -6,6 +6,8 @@ import {
   LIMITES,
   formatoPesos,
   leerMesa,
+  leerDomicilio,
+  armarLinkDomicilio,
   agregarAlCarrito,
   cambiarCantidad,
   quitarLinea,
@@ -19,9 +21,11 @@ import {
   normalizarCarrito,
 } from './logica.js';
 
+const mesaDelLink = leerMesa(location.search, CONFIG.mesaMin, CONFIG.mesaMax);
 const estado = {
-  mesa: leerMesa(location.search, CONFIG.mesaMin, CONFIG.mesaMax),
-  menu: null,          // { categorias, platos } tal como lo entrega n8n
+  mesa: mesaDelLink,
+  domicilio: mesaDelLink === null && leerDomicilio(location.search), // abierta desde el bot de domicilios
+  menu: null,         // { categorias, platos } tal como lo entrega n8n
   platos: new Map(),   // id del plato → plato
   carrito: [],         // [{ plato_id, cantidad, notas }]
   enviando: false,
@@ -147,7 +151,17 @@ function pintarEncabezado() {
   const chip = $('chip-mesa');
   chip.hidden = estado.mesa === null;
   chip.textContent = estado.mesa === null ? '' : `Mesa ${estado.mesa}`;
-  $('aviso-mesa').hidden = estado.mesa !== null;
+  $('aviso-mesa').hidden = estado.mesa !== null || estado.domicilio;
+  const avisoDomicilio = $('aviso-domicilio');
+  avisoDomicilio.hidden = !estado.domicilio;
+  if (estado.domicilio) {
+    $('pie-alergias').textContent = 'Si tienes alergias, cuéntanos en el chat antes de pedir.';
+    const link = armarLinkDomicilio(CONFIG);
+    avisoDomicilio.replaceChildren(
+      h('span', {}, '🛵 Para pedir a domicilio, escríbenos en el chat qué quieres.'),
+      link && h('a', { href: link }, `Volver a ${nombreCanal}`),
+    );
+  }
 }
 
 function pintarBannerPedido() {
@@ -274,9 +288,13 @@ function abrirDetalle(p) {
       h('p', { class: 'detalle__dato' },
         h('strong', {}, 'Alérgenos: '),
         p.alergenos.length ? p.alergenos.join(', ') : 'ninguno registrado'),
-      h('p', { class: 'nota-alergias' }, 'Si tienes alergias, avísale al mesero antes de pedir.'),
+      h('p', { class: 'nota-alergias' }, estado.domicilio
+        ? 'Si tienes alergias, cuéntanos en el chat antes de pedir.'
+        : 'Si tienes alergias, avísale al mesero antes de pedir.'),
       p.agotado && h('p', { class: 'detalle__agotado' }, 'Este plato está agotado por ahora.'),
-      !p.agotado && estado.mesa === null && h('p', { class: 'detalle__dato' }, 'Para pedir, escanea el código QR de tu mesa.'),
+      !p.agotado && estado.mesa === null && h('p', { class: 'detalle__dato' }, estado.domicilio
+        ? 'Para pedirlo a domicilio, escríbenos en el chat.'
+        : 'Para pedir, escanea el código QR de tu mesa.'),
       puedePedir && [
         h('label', { class: 'campo-etiqueta', for: 'notas-plato' }, 'Notas para la cocina (opcional)'),
         notas,

@@ -5,6 +5,7 @@ import {
   LIMITES,
   formatoPesos,
   leerMesa,
+  leerDomicilio,
   limpiarNotas,
   agregarAlCarrito,
   cambiarCantidad,
@@ -15,6 +16,7 @@ import {
   revisarCarrito,
   armarPedido,
   armarLinkChat,
+  armarLinkDomicilio,
   elegirUrlN8n,
   normalizarCarrito,
 } from '../menu/logica.js';
@@ -42,6 +44,24 @@ test('leerMesa solo acepta números de mesa válidos', () => {
   assert.equal(leerMesa('?mesa=abc', 1, 99), null);
   assert.equal(leerMesa('?mesa=5.5', 1, 99), null);
   assert.equal(leerMesa('?mesa=-3', 1, 99), null);
+});
+
+test('leerDomicilio solo se prende con ?domicilio=1', () => {
+  assert.equal(leerDomicilio('?domicilio=1'), true);
+  assert.equal(leerDomicilio('?x=2&domicilio=1'), true);
+  assert.equal(leerDomicilio(''), false);
+  assert.equal(leerDomicilio('?domicilio=0'), false);
+  assert.equal(leerDomicilio('?domicilio=si'), false);
+  assert.equal(leerDomicilio('?mesa=5'), false);
+});
+
+test('armarLinkDomicilio lleva al chat de domicilios sin código', () => {
+  assert.equal(armarLinkDomicilio({ canal: 'telegram', telegramBotDomicilios: 'Restaurante_practicabot' }),
+    'https://t.me/Restaurante_practicabot');
+  assert.equal(armarLinkDomicilio({ canal: 'telegram', telegramBotDomicilios: '' }), null);
+  assert.equal(armarLinkDomicilio({ canal: 'telegram', telegramBotDomicilios: 'mal bot<x>' }), null);
+  assert.equal(armarLinkDomicilio({ canal: 'whatsapp', whatsappNumero: '573001234567' }), 'https://wa.me/573001234567');
+  assert.equal(armarLinkDomicilio({ canal: 'whatsapp', whatsappNumero: '' }), null);
 });
 
 test('limpiarNotas quita espacios de sobra y corta el largo', () => {

@@ -4,9 +4,7 @@
 import { CONFIG } from './config.js';
 import {
   TIEMPOS,
-  BOTONES,
   DESHACER,
-  NOMBRE_ESTADO,
   formatoPesos,
   minutosDesde,
   textoEspera,
@@ -17,6 +15,12 @@ import {
   lineasDe,
   tipoLlamado,
   iconoLlamado,
+  esDomicilio,
+  tituloPedido,
+  botonesDe,
+  nombreEstado,
+  formatoTelefono,
+  textoPago,
   idsParaSonar,
   sonidoPorLlegada,
   debeRecordarConSonido,
@@ -237,7 +241,7 @@ let temporizadorDeshacer;
 function ofrecerDeshacer(item, accion, estadoNuevo) {
   const que = item.tipo === 'llamado'
     ? `Mesa ${item.mesa} · ${item.detalle?.tipo === 'cuenta' ? 'cuenta' : 'mesero'} atendido`
-    : `Mesa ${item.mesa} · ${item.codigo} → ${NOMBRE_ESTADO[estadoNuevo] || estadoNuevo}`;
+    : `${tituloPedido(item)} · ${item.codigo} → ${nombreEstado({ ...item, estado: estadoNuevo })}`;
   estado.deshacer = { item: { ...item }, accion, texto: que, hasta: Date.now() + TIEMPOS.deshacerMs };
   pintarDeshacer();
   clearInterval(temporizadorDeshacer);
@@ -273,7 +277,10 @@ $('deshacer-boton').addEventListener('click', () => {
 let porCancelar = null;
 function preguntarCancelar(item) {
   porCancelar = item;
-  $('dialogo-titulo').textContent = `¿Cancelar el pedido ${item.codigo} de la mesa ${item.mesa}?`;
+  const cliente = nombreCliente(item.cliente);
+  $('dialogo-titulo').textContent = esDomicilio(item)
+    ? `¿Cancelar el domicilio ${item.codigo}${cliente ? ` de ${cliente}` : ''}?`
+    : `¿Cancelar el pedido ${item.codigo} de la mesa ${item.mesa}?`;
   $('dialogo-texto').textContent = 'Al cliente le llega el aviso de que el restaurante lo canceló. Esto no se puede deshacer.';
   $('dialogo-cancelar').showModal();
   $('dialogo-no').focus();
@@ -292,27 +299,44 @@ $('dialogo-cancelar').addEventListener('close', () => { porCancelar = null; });
 // Etiqueta del tiempo de espera: blanca, amarilla desde 10 min y roja desde 20.
 const etiquetaEspera = (minutos) => h('span', { class: `espera espera--${colorEspera(minutos)}` }, `⏱ ${textoEspera(minutos)}`);
 
+// Domicilio: quién recibe, a dónde y cómo paga.
+function datosEntrega(p, cliente) {
+  const d = p.detalle || {};
+  return h('div', { class: 'tarjeta__entrega' },
+    h('p', {}, h('strong', {}, cliente || 'Cliente'), d.telefono ? ` · 📞 ${formatoTelefono(d.telefono)}` : ''),
+    d.direccion ? h('p', {}, `📍 ${d.direccion}`) : null,
+    textoPago(d.pago) ? h('p', {}, textoPago(d.pago)) : null);
+}
+
 function tarjetaPedido(p, ahora) {
   const minutos = minutosDesde(p.llego, ahora);
   const ocupado = estado.enCurso.has(p.id);
   const cliente = nombreCliente(p.cliente);
-  // Toda la tarjeta lleva el color de su estado (estilos.css).
+  const domicilio = esDomicilio(p);
+  // Toda la tarjeta lleva el color de su estado; el domicilio además va con franja y borde turquesa.
   const clases = ['tarjeta', `tarjeta--${colorDeEstado(p.estado)}`];
+  if (domicilio) clases.push('tarjeta--domicilio');
   if (necesitaRecordar(p, ahora)) clases.push('tarjeta--recordar');
   return h('article', { class: clases.join(' '), 'aria-busy': ocupado ? 'true' : null },
-    h('header', { class: 'tarjeta__cabeza' },
-      h('span', { class: 'tarjeta__mesa' }, `Mesa ${p.mesa}`),
-      h('span', { class: 'tarjeta__codigo' }, p.codigo)),
+    domicilio
+      ? h('header', { class: 'tarjeta__franja' },
+        h('span', {}, '🛵 DOMICILIO'),
+        h('span', { class: 'tarjeta__codigo' }, p.codigo))
+      : h('header', { class: 'tarjeta__cabeza' },
+        h('span', { class: 'tarjeta__mesa' }, `Mesa ${p.mesa}`),
+        h('span', { class: 'tarjeta__codigo' }, p.codigo)),
     h('p', { class: 'tarjeta__meta' },
-      h('span', { class: 'chip' }, NOMBRE_ESTADO[p.estado] || p.estado),
+      h('span', { class: 'chip' }, nombreEstado(p)),
       etiquetaEspera(minutos),
-      cliente ? h('span', { class: 'tarjeta__cliente' }, cliente) : null),
+      !domicilio && cliente ? h('span', { class: 'tarjeta__cliente' }, cliente) : null),
+    domicilio ? datosEntrega(p, cliente) : null,
     h('ul', { class: 'tarjeta__lineas' }, lineasDe(p.detalle).map((l) => h('li', {},
       h('strong', {}, `${l.cantidad}×`), ` ${l.nombre}`,
       l.notas ? h('span', { class: 'tarjeta__nota' }, `📝 ${l.notas}`) : null))),
     p.detalle?.nota ? h('p', { class: 'tarjeta__nota-general' }, `📝 ${p.detalle.nota}`) : null,
+    domicilio && p.detalle?.domicilio ? h('p', { class: 'tarjeta__domicilio' }, `🛵 Domicilio ${formatoPesos(p.detalle.domicilio)}`) : null,
     h('p', { class: 'tarjeta__total' }, `Total ${formatoPesos(p.detalle?.total)}`),
-    h('div', { class: 'tarjeta__botones' }, (BOTONES[p.estado] || []).map((b) => h('button', {
+    h('div', { class: 'tarjeta__botones' }, botonesDe(p).map((b) => h('button', {
       type: 'button',
       class: `boton ${b.peligro ? 'boton--peligro' : `boton--${b.color}`}`,
       disabled: ocupado,
@@ -350,7 +374,7 @@ function pintarCerrados(ahora) {
   const cerrados = estado.panel.cerrados;
   $('cerrados-titulo').textContent = `Entregados y cancelados (últimas 4 h) · ${cerrados.length}`;
   $('cerrados-lista').replaceChildren(...(cerrados.length ? cerrados.map((p) => h('li', { class: `cerrados__fila cerrados__fila--${colorDeEstado(p.estado)}` },
-    h('strong', {}, `Mesa ${p.mesa} · ${p.codigo}`),
+    h('strong', {}, `${tituloPedido(p)} · ${p.codigo}`),
     h('span', { class: 'chip' }, p.estado === 'cancelado' ? '✖ Cancelado' : '✅ Entregado'),
     h('span', {}, textoEspera(minutosDesde(p.cambio || p.llego, ahora))),
     h('span', {}, formatoPesos(p.detalle?.total)))) : [h('li', { class: 'cerrados__vacia' }, 'Todavía nada.')]));

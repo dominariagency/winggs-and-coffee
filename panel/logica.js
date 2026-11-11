@@ -122,6 +122,43 @@ export function lineasDe(detalle) {
     .filter((l) => l.cantidad > 0 && l.nombre);
 }
 
+// ---------- Domicilios (pieza D) ----------
+// Van en las mismas columnas que las mesas, con franja turquesa (decisión de Mai del 9-nov).
+
+export function esDomicilio(pedido) {
+  return pedido?.detalle?.tipo_pedido === 'domicilio';
+}
+
+// Cómo se nombra el pedido en la pantalla: "Mesa 5" o "🛵 Domicilio".
+export function tituloPedido(pedido) {
+  return esDomicilio(pedido) ? '🛵 Domicilio' : `Mesa ${pedido?.mesa}`;
+}
+
+// Botones de la tarjeta: en un domicilio, "Va en camino" en vez de "Va para la mesa".
+export function botonesDe(pedido) {
+  const botones = BOTONES[pedido?.estado] || [];
+  if (!esDomicilio(pedido)) return botones;
+  return botones.map((b) => (b.accion === 'enviar' ? { ...b, texto: '🛵 Va en camino' } : b));
+}
+
+// Nombre del estado en la etiqueta de la tarjeta.
+export function nombreEstado(pedido) {
+  if (pedido?.estado === 'en camino' && esDomicilio(pedido)) return 'En camino';
+  return NOMBRE_ESTADO[pedido?.estado] || String(pedido?.estado ?? '');
+}
+
+// Teléfono fácil de leer: 3130000000 → 313 000 0000.
+export function formatoTelefono(telefono) {
+  const d = String(telefono ?? '').replace(/\D/g, '');
+  return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : d;
+}
+
+export function textoPago(pago) {
+  if (pago === 'efectivo') return '💵 Paga en efectivo';
+  if (pago === 'QR') return '📱 Paga con QR';
+  return '';
+}
+
 // La cuenta (morado) o el mesero (rosado): también es el nombre de su clase CSS.
 export function tipoLlamado(llamado) {
   return llamado?.detalle?.tipo === 'cuenta' ? 'cuenta' : 'mesero';
