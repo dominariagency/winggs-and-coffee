@@ -44,8 +44,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - El bot exige dirección exacta (no solo el barrio) y teléfono de 10 dígitos (9-nov, "ambos": en
     las instrucciones de la IA y en n8n).
   Probada por Mai en el celular: pedido KGJ6 (9-nov) de punta a punta, con panel y avisos.
-  **Falta ver en el celular** lo arreglado después: link en el saludo, dirección solo con barrio y
-  teléfono de 9 dígitos rechazados, y link sin símbolos pegados (11-nov).
+  Segunda prueba de Mai (11-nov, pedido RCCW): "Hola" trajo el link de la carta en el primer
+  mensaje, con solo "Barrio obrero" el bot pidió la dirección exacta y el teléfono de 10 dígitos, y
+  el pedido se guardó bien. No se alcanzó a ver en el celular: un teléfono de 9 dígitos y el link con
+  símbolos pegados (solo probados en local y con `test:domicilio`). Detalle visto: la IA anotó
+  "Personal" en la limonada al cotizar y lo soltó al guardar (la nota se perdió).
   Lo que sigue (fallas encontradas y fases 1 a 5) está en
   `C:\Users\MAICOL\.claude\plans\demo-wings-mejoras.md`. Decisión de Mai (11-nov): sin React; los
   efectos visuales se recrean en CSS y JS puro.
