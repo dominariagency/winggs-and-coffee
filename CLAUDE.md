@@ -130,6 +130,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   Sin límite de llamadas como Airtable: los frenos viejos ("cuida las 1.000 llamadas") ya no hacen falta.
 - **Fotos de la carta**: en `menu/fotos/` (viajan con la página); el campo Foto guarda `fotos/<archivo>`.
 - **Menú**: https://menu-winggs.2.25.80.168.sslip.io (link de mesa `/?mesa=5`, domicilios `/?domicilio=1`).
+  Menú y panel son apps "static" de Coolify (proyecto winggs: `winggs-menu` `pjgajkvletfpqedinqglti0u`
+  y `winggs-panel` `ehwuzdakvjigd9rgsybf2kx4`) que leen las carpetas `menu/` y `panel/` de la rama
+  `main` en GitHub: para publicar un cambio, push a main y "Redeploy" en Coolify. Después,
+  `npm run test:publicada` (8/8 el 30-nov).
 - **Panel**: https://panel-winggs.2.25.80.168.sslip.io. Pide la clave del panel la primera vez y la
   guarda en el navegador. Panel (API) y Pruebas del bot ya no miran "localhost": piden la clave.
 - **Pruebas de integración**: apuntan al VPS. Las del bot, panel y domicilios necesitan la clave:

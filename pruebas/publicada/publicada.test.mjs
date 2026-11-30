@@ -65,7 +65,8 @@ test('el celular puede pedir el menú desde la página publicada (CORS + ngrok)'
 
   const foto = menu.platos.find((p) => p.foto)?.foto;
   assert.ok(foto, 'ningún plato trae foto');
-  const f = await fetch(foto, { headers: { 'User-Agent': UA } });
+  // Desde el 30-nov las fotos van con la página (fotos/<archivo>): se piden al sitio publicado.
+  const f = await fetch(new URL(foto, `${SITIO}/`), { headers: { 'User-Agent': UA } });
   await f.arrayBuffer();
   assert.match(f.headers.get('content-type') || '', /^image\//, `la foto respondió ${f.status}`);
 });
