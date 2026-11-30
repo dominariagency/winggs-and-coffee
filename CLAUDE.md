@@ -97,7 +97,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   domicilios (@Wings_domicilios_bot); @Restaurante_practicabot se queda con "Demo restaurante -
   Asistente de Telegram" del n8n de Dominari (no tocarlo). Código en GitHub
   `dominariagency/winggs-and-coffee` (**público**: "es solo una demo").
-  - Probado: el menú sale de Supabase (10 platos) y `test:pedido` 22/22 contra el VPS.
+  - Probado: el menú sale de Supabase (10 platos), `test:pedido` 22/22 y `test:publicada` 8/8
+    contra el VPS, y **Mai lo probó en el celular y funcionó** (30-nov). `test:bot` y
+    `test:domicilio` fallaron solo en lo que crea pedidos de mesa: la mesa 12 había llegado al
+    tope de 3 borradores por hora por una corrida anterior (no correrlas dos veces seguidas).
   - **Lo de abajo que hable de Airtable, ngrok, Docker, Netlify o "solo desde este PC" es historia**:
     lo que manda es esta sección y "Dónde vive cada cosa · desde el 30-nov".
   - **No prender el Docker viejo** (`C:\Desarrollo\n8n-local`): al arrancar vuelve a registrar los
