@@ -148,6 +148,9 @@ async function mandarPedido(pedido) {
 function pintarEncabezado() {
   document.title = `Menú · ${CONFIG.restaurante}`;
   $('nombre-restaurante').textContent = CONFIG.restaurante;
+  const lema = $('lema');
+  lema.textContent = CONFIG.lema || '';
+  lema.hidden = !CONFIG.lema;
   const chip = $('chip-mesa');
   chip.hidden = estado.mesa === null;
   chip.textContent = estado.mesa === null ? '' : `Mesa ${estado.mesa}`;
@@ -216,7 +219,7 @@ function tarjetaPlato(p) {
         h('span', { class: 'plato__precio' }, formatoPesos(p.precio))),
       h('span', { class: 'plato__foto' },
         p.foto
-          ? h('img', { src: p.foto, alt: '', loading: 'lazy', decoding: 'async', width: 104, height: 104, onerror: fotoRota })
+          ? h('img', { src: p.foto, alt: '', loading: 'lazy', decoding: 'async', width: 112, height: 112, onerror: fotoRota })
           : h('span', { class: 'plato__sinfoto', 'aria-hidden': 'true' }, '🍗'),
         p.agotado && h('span', { class: 'etiqueta-agotado' }, 'Agotado'))),
     puedePedir && h('button', {

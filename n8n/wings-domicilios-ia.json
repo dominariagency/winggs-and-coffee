@@ -18,7 +18,7 @@
         -440
       ],
       "parameters": {
-        "content": "## Wings · Domicilios (agente IA)\nBot de domicilios por Telegram: **@Restaurante_practicabot** (credencial \"Restaurante_demo\"). Copia del bot de Wingss (*Demo restaurante - Asistente de Telegram*), que queda apagado: un bot solo le manda sus mensajes a un flujo.\n\n- La IA (Claude Haiku) conversa, muestra la carta de Demo Wings (Airtable, por la copia del menú) y pide nombre, dirección, teléfono y pago.\n- Nunca pone precios: usa **Cotizar_pedido** para el resumen y **Guardar_pedido** al \"sí\" (*Wings · Domicilio (pedido)*). El pedido entra al panel como \"nuevo\".\n- **Avisar_al_restaurante**: cambios, cancelaciones y quejas después de confirmar → al Telegram de Mai.\n- Entrada **Avisar estado** (abajo): la usa *Wings · Cambiar estado* para avisarle al cliente que su domicilio cambió (textos fijos, sin IA). Canal prueba: no manda nada.\n- Para otro restaurante: cambia *Configuracion del restaurante* (el costo del domicilio también en *Wings · Domicilio (pedido)* → Validar).",
+        "content": "## Wings · Domicilios (agente IA)\nBot de domicilios por Telegram: **@Wings_domicilios_bot** (credencial \"Telegram Wings domicilios\"). Copia del bot de Wingss (*Demo restaurante - Asistente de Telegram*), que queda apagado: un bot solo le manda sus mensajes a un flujo.\n\n- La IA (Claude Haiku) conversa, muestra la carta de Demo Wings (Airtable, por la copia del menú) y pide nombre, dirección, teléfono y pago.\n- Nunca pone precios: usa **Cotizar_pedido** para el resumen y **Guardar_pedido** al \"sí\" (*Wings · Domicilio (pedido)*). El pedido entra al panel como \"nuevo\".\n- **Avisar_al_restaurante**: cambios, cancelaciones y quejas después de confirmar → al Telegram de Mai.\n- Entrada **Avisar estado** (abajo): la usa *Wings · Cambiar estado* para avisarle al cliente que su domicilio cambió (textos fijos, sin IA). Canal prueba: no manda nada.\n- Para otro restaurante: cambia *Configuracion del restaurante* (el costo del domicilio también en *Wings · Domicilio (pedido)* → Validar).",
         "height": 400,
         "width": 760,
         "color": 4
@@ -43,7 +43,7 @@
       "credentials": {
         "telegramApi": {
           "id": "KWB0Nr8TJmWSqi5g",
-          "name": "Restaurante_demo"
+          "name": "Telegram Wings domicilios"
         }
       }
     },
@@ -135,7 +135,7 @@
             {
               "id": "cfg-link-menu",
               "name": "link_menu",
-              "value": "https://demo-wings.netlify.app/?domicilio=1",
+              "value": "https://menu-winggs.2.25.80.168.sslip.io/?domicilio=1",
               "type": "string"
             },
             {
@@ -210,7 +210,7 @@
       "credentials": {
         "telegramApi": {
           "id": "KWB0Nr8TJmWSqi5g",
-          "name": "Restaurante_demo"
+          "name": "Telegram Wings domicilios"
         }
       }
     },
@@ -232,7 +232,7 @@
       "credentials": {
         "telegramApi": {
           "id": "KWB0Nr8TJmWSqi5g",
-          "name": "Restaurante_demo"
+          "name": "Telegram Wings domicilios"
         }
       }
     },
@@ -609,7 +609,7 @@
       "credentials": {
         "telegramApi": {
           "id": "KWB0Nr8TJmWSqi5g",
-          "name": "Restaurante_demo"
+          "name": "Telegram Wings domicilios"
         }
       }
     },
@@ -649,7 +649,7 @@
       "credentials": {
         "telegramApi": {
           "id": "KWB0Nr8TJmWSqi5g",
-          "name": "Restaurante_demo"
+          "name": "Telegram Wings domicilios"
         }
       }
     },
@@ -673,7 +673,7 @@
       "credentials": {
         "telegramApi": {
           "id": "KWB0Nr8TJmWSqi5g",
-          "name": "Restaurante_demo"
+          "name": "Telegram Wings domicilios"
         }
       }
     },
@@ -792,7 +792,7 @@
       "credentials": {
         "telegramApi": {
           "id": "KWB0Nr8TJmWSqi5g",
-          "name": "Restaurante_demo"
+          "name": "Telegram Wings domicilios"
         }
       }
     },
@@ -924,7 +924,7 @@
       "credentials": {
         "telegramApi": {
           "id": "KWB0Nr8TJmWSqi5g",
-          "name": "Restaurante_demo"
+          "name": "Telegram Wings domicilios"
         }
       }
     },

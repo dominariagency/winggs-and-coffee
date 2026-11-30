@@ -18,7 +18,7 @@
       "parameters": {
         "width": 760,
         "height": 300,
-        "content": "## Wings · Alertas\nLe avisa a Mai por Telegram cuando algo falla en Demo Wings. **Tiene efecto: manda un mensaje.**\n\n- **Si un flujo falla**: llega solo cuando un flujo de Wings se cae (hay que elegir este flujo en Ajustes → Error Workflow de cada flujo).\n- **Avisar (otros flujos)**: lo llaman, sin esperarlo, los flujos que atajan el error y le responden algo al cliente. Entra `flujo`, `flujo_id`, `donde`, `motivo`, `ejecucion`.\n- La misma falla no se repite antes de 30 min (el siguiente aviso dice cuántas veces más pasó).\n- Sale por @Restaurante_practicabot; si ese bot falla, por @mesasdemowingsbot. Este flujo NO tiene Error Workflow (para que no se llame a sí mismo)."
+        "content": "## Wings · Alertas\nLe avisa a Mai por Telegram cuando algo falla en Demo Wings. **Tiene efecto: manda un mensaje.**\n\n- **Si un flujo falla**: llega solo cuando un flujo de Wings se cae (hay que elegir este flujo en Ajustes → Error Workflow de cada flujo).\n- **Avisar (otros flujos)**: lo llaman, sin esperarlo, los flujos que atajan el error y le responden algo al cliente. Entra `flujo`, `flujo_id`, `donde`, `motivo`, `ejecucion`.\n- La misma falla no se repite antes de 30 min (el siguiente aviso dice cuántas veces más pasó).\n- Sale por @Wings_domicilios_bot; si ese bot falla, por @mesasdemowingsbot. Este flujo NO tiene Error Workflow (para que no se llame a sí mismo)."
       }
     },
     {
@@ -108,7 +108,7 @@
       "credentials": {
         "telegramApi": {
           "id": "KWB0Nr8TJmWSqi5g",
-          "name": "Restaurante_demo"
+          "name": "Telegram Wings domicilios"
         }
       }
     },

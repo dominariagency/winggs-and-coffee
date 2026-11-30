@@ -17,7 +17,7 @@
         -720
       ],
       "parameters": {
-        "content": "## Wings · Cambiar estado\nRecepción cambia el estado de un pedido o de un llamado. Sin nada de Telegram: lo llaman el panel (*Wings · Panel (API)*, pieza C) y el webhook de pruebas (solo este PC).\n\n**Entra**: `tipo` (pedido | llamado), `id` (registro de Airtable) y `accion`:\n- pedido: `preparar` (nuevo → en preparación), `enviar` (→ en camino), `entregar` (→ entregado) o `cancelar` (solo si está nuevo → cancelado). El \"¿Seguro?\" antes de cancelar lo pregunta el panel.\n- pedido, Deshacer: `deshacer_preparar` | `deshacer_enviar` | `deshacer_entregar` (un paso atrás, solo si el último cambio fue hace 30 s o menos según \"Actualizado\"; sin aviso al cliente). Cancelar no se deshace.\n- llamado: `atender` (→ atendido, con la hora) y `reabrir` (atendido → pendiente, hasta 30 s después de atenderlo).\n\n**Sale 1 item**: `resultado` (ok | sin_cambio | no_valido | ocupado | error), `tipo`, `id`, `codigo`, `mesa`, `estado_anterior`, `estado`, `aviso` (lo que se le dijo al cliente), `enviado` y `motivo`.\n\nPedido: lo lee (1 llamada), revisa el orden de los estados, toma el candado `estado:<id>:<estado actual>:<Actualizado>` (dos toques a la vez: uno sale \"ocupado\"), lo cambia (1 llamada), lo copia al panel (*Wings · Panel (guardar)*, sin esperar) y le pide a *Wings · Mesas* el aviso para el cliente (tipo `estado`). Si el canal es telegram lo manda por *Wings · Telegram*; en canal prueba no manda nada. Si es un **domicilio** (Tipo domicilio), el aviso lo redacta y lo manda *Wings · Domicilios (agente IA)* (entrada Avisar estado, por @Restaurante_practicabot).\nLlamado: `atender` lo marca sin leerlo antes (1 llamada); `reabrir` lo lee y lo vuelve pendiente (2 llamadas). Los dos lo copian al panel.",
+        "content": "## Wings · Cambiar estado\nRecepción cambia el estado de un pedido o de un llamado. Sin nada de Telegram: lo llaman el panel (*Wings · Panel (API)*, pieza C) y el webhook de pruebas (solo este PC).\n\n**Entra**: `tipo` (pedido | llamado), `id` (registro de Airtable) y `accion`:\n- pedido: `preparar` (nuevo → en preparación), `enviar` (→ en camino), `entregar` (→ entregado) o `cancelar` (solo si está nuevo → cancelado). El \"¿Seguro?\" antes de cancelar lo pregunta el panel.\n- pedido, Deshacer: `deshacer_preparar` | `deshacer_enviar` | `deshacer_entregar` (un paso atrás, solo si el último cambio fue hace 30 s o menos según \"Actualizado\"; sin aviso al cliente). Cancelar no se deshace.\n- llamado: `atender` (→ atendido, con la hora) y `reabrir` (atendido → pendiente, hasta 30 s después de atenderlo).\n\n**Sale 1 item**: `resultado` (ok | sin_cambio | no_valido | ocupado | error), `tipo`, `id`, `codigo`, `mesa`, `estado_anterior`, `estado`, `aviso` (lo que se le dijo al cliente), `enviado` y `motivo`.\n\nPedido: lo lee (1 llamada), revisa el orden de los estados, toma el candado `estado:<id>:<estado actual>:<Actualizado>` (dos toques a la vez: uno sale \"ocupado\"), lo cambia (1 llamada), lo copia al panel (*Wings · Panel (guardar)*, sin esperar) y le pide a *Wings · Mesas* el aviso para el cliente (tipo `estado`). Si el canal es telegram lo manda por *Wings · Telegram*; en canal prueba no manda nada. Si es un **domicilio** (Tipo domicilio), el aviso lo redacta y lo manda *Wings · Domicilios (agente IA)* (entrada Avisar estado, por @Wings_domicilios_bot).\nLlamado: `atender` lo marca sin leerlo antes (1 llamada); `reabrir` lo lee y lo vuelve pendiente (2 llamadas). Los dos lo copian al panel.",
         "height": 600,
         "width": 760,
         "color": 4
@@ -134,16 +134,19 @@
         -200
       ],
       "parameters": {
-        "method": "GET",
-        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG/{{ $('Al ser llamado').first().json.id }}",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_leer",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_tabla: 'pedidos', p_id: $('Al ser llamado').first().json.id }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },
@@ -396,19 +399,19 @@
         -320
       ],
       "parameters": {
-        "method": "PATCH",
-        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG/{{ $('Al ser llamado').first().json.id }}",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_actualizar",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
+        "nodeCredentialType": "supabaseApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': $('Reglas del cambio').first().json.destino, 'Actualizado': $now.toISO(), ...($('Al ser llamado').first().json.origen === 'cliente' && $('Reglas del cambio').first().json.destino === 'cancelado' ? { 'Nota': ('❌ Cancelado por el cliente desde el chat. ' + String($('Leer pedido').first(0).json.fields?.Nota ?? '')).trim() } : {}) } }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_tabla: 'pedidos', p_id: $('Al ser llamado').first().json.id, p_cuerpo: { typecast: false, fields: { 'Estado': $('Reglas del cambio').first().json.destino, 'Actualizado': $now.toISO(), ...($('Al ser llamado').first().json.origen === 'cliente' && $('Reglas del cambio').first().json.destino === 'cancelado' ? { 'Nota': ('❌ Cancelado por el cliente desde el chat. ' + String($('Leer pedido').first(0).json.fields?.Nota ?? '')).trim() } : {}) } } }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },
@@ -666,19 +669,19 @@
         320
       ],
       "parameters": {
-        "method": "PATCH",
-        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7/{{ $('Al ser llamado').first().json.id }}",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_actualizar",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
+        "nodeCredentialType": "supabaseApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': 'atendido', 'Atendido': $now.toISO() } }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_tabla: 'llamados', p_id: $('Al ser llamado').first().json.id, p_cuerpo: { typecast: false, fields: { 'Estado': 'atendido', 'Atendido': $now.toISO() } } }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },
@@ -1064,16 +1067,19 @@
         540
       ],
       "parameters": {
-        "method": "GET",
-        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7/{{ $('Al ser llamado').first().json.id }}",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_leer",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_tabla: 'llamados', p_id: $('Al ser llamado').first().json.id }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },
@@ -1157,19 +1163,19 @@
         480
       ],
       "parameters": {
-        "method": "PATCH",
-        "url": "=https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7/{{ $('Al ser llamado').first().json.id }}",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_actualizar",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
+        "nodeCredentialType": "supabaseApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ typecast: false, fields: { 'Estado': 'pendiente', 'Atendido': null } }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_tabla: 'llamados', p_id: $('Al ser llamado').first().json.id, p_cuerpo: { typecast: false, fields: { 'Estado': 'pendiente', 'Atendido': null } } }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },
@@ -1328,7 +1334,7 @@
     {
       "id": "c34c6e51-adeb-4a1e-928b-548f92b89e55",
       "name": "Aviso de domicilio",
-      "notes": "El aviso de un domicilio lo redacta y lo manda el bot de domicilios (@Restaurante_practicabot). Canal prueba: solo lo redacta.",
+      "notes": "El aviso de un domicilio lo redacta y lo manda el bot de domicilios (@Wings_domicilios_bot). Canal prueba: solo lo redacta.",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.3,
       "onError": "continueRegularOutput",

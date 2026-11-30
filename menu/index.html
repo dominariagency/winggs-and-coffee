@@ -3,20 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#c2410c">
+  <meta name="theme-color" content="#17110e">
   <title>Menú</title>
   <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..900&display=swap">
   <link rel="stylesheet" href="estilos.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <header class="encabezado">
     <div class="encabezado__fila">
-      <h1 class="encabezado__nombre" id="nombre-restaurante">Menú</h1>
+      <div>
+        <h1 class="encabezado__nombre" id="nombre-restaurante">Menú</h1>
+        <p class="encabezado__lema" id="lema" hidden></p>
+      </div>
       <span class="chip-mesa" id="chip-mesa" hidden></span>
     </div>
-    <nav class="categorias" id="categorias" aria-label="Categorías del menú"></nav>
   </header>
+  <nav class="categorias" id="categorias" aria-label="Categorías del menú"></nav>
 
   <div class="aviso aviso--mesa" id="aviso-mesa" hidden>
     Para pedir, escanea el código QR de tu mesa.

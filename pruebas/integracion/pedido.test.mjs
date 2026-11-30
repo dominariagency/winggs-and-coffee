@@ -6,7 +6,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
-const BASE = (process.env.N8N_URL || 'http://localhost:5678/webhook').replace(/\/+$/, '');
+const BASE = (process.env.N8N_URL || 'https://n8n-winggs.2.25.80.168.sslip.io/webhook').replace(/\/+$/, '');
 const ORIGEN = 'http://localhost:3000';
 const MESA_PRUEBA = 11;        // pedido válido
 const MESA_PRECIOS = 10;       // precio alterado desde la web

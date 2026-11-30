@@ -139,37 +139,19 @@
         -240
       ],
       "parameters": {
-        "method": "GET",
-        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_pedidos_cuenta",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "filterByFormula",
-              "value": "={{ \"AND({Canal}='\" + $('Al ser llamado').first().json.canal + \"', {Chat}='\" + String($('Al ser llamado').first().json.chat).replace(/[^A-Za-z0-9_-]/g, '') + \"', {Tipo}='mesa', OR({Estado}='nuevo', {Estado}='en preparación', {Estado}='en camino', {Estado}='entregado'), IS_AFTER({Confirmado}, DATEADD(NOW(), -4, 'hours'))\" + ($json.records?.[0]?.fields?.Creado ? \", IS_AFTER({Confirmado}, DATETIME_PARSE('\" + String($json.records[0].fields.Creado).replace(/[^0-9TZ:.+-]/g, '') + \"'))\" : \"\") + \")\" }}"
-            },
-            {
-              "name": "maxRecords",
-              "value": "20"
-            },
-            {
-              "name": "sort[0][field]",
-              "value": "Confirmado"
-            },
-            {
-              "name": "sort[0][direction]",
-              "value": "asc"
-            }
-          ]
-        },
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_canal: $('Al ser llamado').first().json.canal, p_chat: String($('Al ser llamado').first().json.chat), p_desde: $json.records?.[0]?.fields?.Creado ?? null }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },
@@ -199,18 +181,18 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_crear",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
+        "nodeCredentialType": "supabaseApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ typecast: false, records: [{ fields: { 'Detalle': $json.detalle, 'Mesa': $json.mesa, 'Tipo': $('Al ser llamado').first().json.tipo, 'Estado': 'pendiente', 'Creado': $now.toISO(), 'Canal': $('Al ser llamado').first().json.canal, 'Chat': $('Al ser llamado').first().json.chat, 'Cliente': $json.cliente } }] }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_tabla: 'llamados', p_cuerpo: { typecast: false, records: [{ fields: { 'Detalle': $json.detalle, 'Mesa': $json.mesa, 'Tipo': $('Al ser llamado').first().json.tipo, 'Estado': 'pendiente', 'Creado': $now.toISO(), 'Canal': $('Al ser llamado').first().json.canal, 'Chat': $('Al ser llamado').first().json.chat, 'Cliente': $json.cliente } }] } }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },
@@ -399,41 +381,19 @@
         -240
       ],
       "parameters": {
-        "method": "GET",
-        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tbl5D04COU593pEt7",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_ultima_cuenta",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "filterByFormula",
-              "value": "={{ \"AND({Canal}='\" + $('Al ser llamado').first().json.canal + \"', {Chat}='\" + String($('Al ser llamado').first().json.chat).replace(/[^A-Za-z0-9_-]/g, '') + \"', {Tipo}='cuenta', {Estado}='atendido', IS_AFTER({Creado}, DATEADD(NOW(), -4, 'hours')))\" }}"
-            },
-            {
-              "name": "maxRecords",
-              "value": "1"
-            },
-            {
-              "name": "sort[0][field]",
-              "value": "Creado"
-            },
-            {
-              "name": "sort[0][direction]",
-              "value": "desc"
-            },
-            {
-              "name": "fields[]",
-              "value": "Creado"
-            }
-          ]
-        },
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_canal: $('Al ser llamado').first().json.canal, p_chat: String($('Al ser llamado').first().json.chat) }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },

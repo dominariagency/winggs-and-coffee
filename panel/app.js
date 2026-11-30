@@ -127,11 +127,40 @@ function pintarBotonSonido() {
 
 // ---------- Conversación con n8n ----------
 
+// La clave del panel: se pide una vez y queda guardada en este navegador (nunca en el código).
+// n8n la revisa en cada llamada (encabezado x-panel-clave); si no sirve, se vuelve a pedir.
+const LLAVE_CLAVE = 'wings-panel-clave';
+function leerClave() {
+  try { return localStorage.getItem(LLAVE_CLAVE) || ''; } catch { return ''; }
+}
+function pedirClave(mensaje) {
+  const clave = (window.prompt(mensaje) || '').trim();
+  try { if (clave) localStorage.setItem(LLAVE_CLAVE, clave); else localStorage.removeItem(LLAVE_CLAVE); } catch { /* sin almacenamiento: se pide cada vez */ }
+  return clave;
+}
+let clave = leerClave();
+let pidiendoClave = false;
+
 async function pedirJson(url, opciones = {}) {
+  if (!clave && !pidiendoClave) {
+    pidiendoClave = true;
+    clave = pedirClave('Clave del panel de recepción:');
+    pidiendoClave = false;
+  }
   const control = new AbortController();
   const limite = setTimeout(() => control.abort(), 15_000);
   try {
-    const r = await fetch(url, { ...opciones, cache: 'no-store', signal: control.signal });
+    const r = await fetch(url, {
+      ...opciones,
+      headers: { ...(opciones.headers || {}), 'x-panel-clave': clave },
+      cache: 'no-store',
+      signal: control.signal,
+    });
+    if ((r.status === 401 || r.status === 403) && !pidiendoClave) {
+      pidiendoClave = true;
+      clave = pedirClave('La clave no sirvió. Escribe la clave del panel de recepción:');
+      pidiendoClave = false;
+    }
     let datos = null;
     try { datos = await r.json(); } catch { datos = null; }
     return { status: r.status, datos };
@@ -306,10 +335,10 @@ const etiquetaEspera = (minutos) => h('span', { class: `espera espera--${colorEs
 // Domicilio: quién recibe, a dónde y cómo paga.
 function datosEntrega(p, cliente) {
   const d = p.detalle || {};
-  return h('div', { class: 'tarjeta__entrega' },
+  return h('div', { class: 'tarjeta__franja' }, h('div', { class: 'tarjeta__entrega' },
     h('p', {}, h('strong', {}, cliente || 'Cliente'), d.telefono ? ` · 📞 ${formatoTelefono(d.telefono)}` : ''),
     d.direccion ? h('p', {}, `📍 ${d.direccion}`) : null,
-    textoPago(d.pago) ? h('p', {}, textoPago(d.pago)) : null);
+    textoPago(d.pago) ? h('p', {}, textoPago(d.pago)) : null));
 }
 
 function tarjetaPedido(p, ahora) {
@@ -321,31 +350,32 @@ function tarjetaPedido(p, ahora) {
   const clases = ['tarjeta', `tarjeta--${colorDeEstado(p.estado)}`];
   if (domicilio) clases.push('tarjeta--domicilio');
   if (necesitaRecordar(p, ahora)) clases.push('tarjeta--recordar');
-  return h('article', { class: clases.join(' '), 'aria-busy': ocupado ? 'true' : null },
-    domicilio
-      ? h('header', { class: 'tarjeta__franja' },
-        h('span', {}, '🛵 DOMICILIO'),
-        h('span', { class: 'tarjeta__codigo' }, p.codigo))
-      : h('header', { class: 'tarjeta__cabeza' },
-        h('span', { class: 'tarjeta__mesa' }, `Mesa ${p.mesa}`),
-        h('span', { class: 'tarjeta__codigo' }, p.codigo)),
-    h('p', { class: 'tarjeta__meta' },
-      h('span', { class: 'chip' }, nombreEstado(p)),
-      etiquetaEspera(minutos),
-      !domicilio && cliente ? h('span', { class: 'tarjeta__cliente' }, cliente) : null),
-    domicilio ? datosEntrega(p, cliente) : null,
-    h('ul', { class: 'tarjeta__lineas' }, lineasDe(p.detalle).map((l) => h('li', {},
-      h('strong', {}, `${l.cantidad}×`), ` ${l.nombre}`,
-      l.notas ? h('span', { class: 'tarjeta__nota' }, `📝 ${l.notas}`) : null))),
-    p.detalle?.nota ? h('p', { class: 'tarjeta__nota-general' }, `📝 ${p.detalle.nota}`) : null,
-    domicilio && p.detalle?.domicilio ? h('p', { class: 'tarjeta__domicilio' }, `🛵 Domicilio ${formatoPesos(p.detalle.domicilio)}`) : null,
-    h('p', { class: 'tarjeta__total' }, `Total ${formatoPesos(p.detalle?.total)}`),
-    h('div', { class: 'tarjeta__botones' }, botonesDe(p).map((b) => h('button', {
-      type: 'button',
-      class: `boton ${b.peligro ? 'boton--peligro' : `boton--${b.color}`}`,
-      disabled: ocupado,
-      onclick: () => tocar(p, b.accion),
-    }, ocupado && !b.peligro ? 'Guardando…' : b.texto))));
+  // La cabecera va en el color del estado; el nombre del estado queda para el lector de pantalla.
+  return h('article', {
+    class: clases.join(' '),
+    'aria-busy': ocupado ? 'true' : null,
+    'aria-label': `${tituloPedido(p)}, pedido ${p.codigo}, ${nombreEstado(p)}`,
+  },
+    h('header', { class: 'tarjeta__cabeza' },
+      h('span', { class: 'tarjeta__mesa' }, tituloPedido(p)),
+      h('span', { class: 'tarjeta__codigo' }, p.codigo),
+      etiquetaEspera(minutos)),
+    h('div', { class: 'tarjeta__cuerpo' },
+      domicilio ? datosEntrega(p, cliente) : null,
+      !domicilio && cliente ? h('p', { class: 'tarjeta__cliente' }, cliente) : null,
+      h('ul', { class: 'tarjeta__lineas' }, lineasDe(p.detalle).map((l) => h('li', {},
+        h('span', { class: 'tarjeta__cantidad' }, `${l.cantidad}×`), h('span', {}, l.nombre),
+        l.notas ? h('span', { class: 'tarjeta__nota' }, `📝 ${l.notas}`) : null))),
+      p.detalle?.nota ? h('p', { class: 'tarjeta__nota-general' }, `📝 ${p.detalle.nota}`) : null,
+      h('div', { class: 'tarjeta__pie' },
+        domicilio && p.detalle?.domicilio ? h('span', { class: 'tarjeta__domicilio' }, `🛵 + ${formatoPesos(p.detalle.domicilio)} domicilio`) : null,
+        h('span', { class: 'tarjeta__total' }, `Total ${formatoPesos(p.detalle?.total)}`)),
+      h('div', { class: 'tarjeta__botones' }, botonesDe(p).map((b) => h('button', {
+        type: 'button',
+        class: `boton ${b.peligro ? 'boton--peligro' : `boton--${b.color}`}`,
+        disabled: ocupado,
+        onclick: () => tocar(p, b.accion),
+      }, ocupado && !b.peligro ? 'Guardando…' : b.texto)))));
 }
 
 function pintarLlamados(ahora) {

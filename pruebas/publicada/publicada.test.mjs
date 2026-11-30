@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { CONFIG } from '../../menu/config.js';
 import { elegirUrlN8n } from '../../menu/logica.js';
 
-const SITIO = (process.env.SITIO_URL || 'https://demo-wings.netlify.app').replace(/\/+$/, '');
+const SITIO = (process.env.SITIO_URL || 'https://menu-winggs.2.25.80.168.sslip.io').replace(/\/+$/, '');
 const ORIGEN = new URL(SITIO).origin;
 const N8N = elegirUrlN8n(CONFIG, new URL(SITIO).hostname, 'https:');
 // Se presenta como un iPhone: ngrok gratis trata distinto a los navegadores.

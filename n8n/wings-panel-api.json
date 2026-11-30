@@ -20,7 +20,7 @@
       "parameters": {
         "width": 900,
         "height": 340,
-        "content": "## API del panel de recepción (pieza C) · solo desde este PC\nLa página `panel/` (http://localhost:3001) lee y toca botones por aquí. Por ngrok, desde otra página o sin JSON → **403**.\n\n- `GET /webhook/wings/panel` → `{ ok, ahora, pedidos[], llamados[], cerrados[] }`. Lee la copia **wings_panel** (últimas 12 h), **no toca Airtable**. Sin el canal `prueba` (con `?pruebas=1` sí, para las pruebas automáticas). `cerrados` = pedidos entregados o cancelados de las últimas 4 h.\n- `POST /webhook/wings/panel/accion` ← `{ tipo, id, accion }` → ejecuta **Wings · Cambiar estado** y devuelve su resultado con `ok`.\n\nEl panel pregunta cada 5 s: este flujo **no guarda las ejecuciones exitosas** (serían ~17.000 al día); las de error sí."
+        "content": "## API del panel de recepción (pieza C) · solo desde este PC\nLa página `panel/` (http://localhost:3001) lee y toca botones por aquí. Por ngrok, desde otra página o sin JSON → **403**.\n\n- `GET /webhook/wings/panel` → `{ ok, ahora, pedidos[], llamados[], cerrados[] }`. Lee la copia **wings_panel** (últimas 12 h), **no toca Airtable**. Sin el canal `prueba` (con `?pruebas=1` sí, para las pruebas automáticas). `cerrados` = pedidos entregados o cancelados de las últimas 4 h.\n- `POST /webhook/wings/panel/accion` ← `{ tipo, id, accion }` → ejecuta **Wings · Cambiar estado** y devuelve su resultado con `ok`.\n\nEl panel pregunta cada 5 s: este flujo **no guarda las ejecuciones exitosas** (serían ~17.000 al día); las de error sí.\n\n**30-nov-2026:** ya no es solo desde este PC: los dos webhooks piden la clave del panel (credencial Header Auth \"Wings panel (clave)\", encabezado `x-panel-clave`)."
       }
     },
     {
@@ -38,58 +38,14 @@
         "path": "wings/panel",
         "responseMode": "responseNode",
         "options": {
-          "allowedOrigins": "http://localhost:3001,http://127.0.0.1:3001"
-        }
-      }
-    },
-    {
-      "id": "b9a7d1e3-0002-4a8c-9d2e-6f8a0b2c4d02",
-      "name": "¿Lectura desde este PC?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        220,
-        0
-      ],
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "loose",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "b9a7d1e3-1002-4a8c-9d2e-6f8a0b2c4d02",
-              "leftValue": "={{ /^(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test($json.headers?.host ?? '') && !$json.headers?.['x-forwarded-for'] && ['', 'http://localhost:3001', 'http://127.0.0.1:3001'].includes($json.headers?.origin ?? '') }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
+          "allowedOrigins": "*"
         },
-        "options": {}
-      }
-    },
-    {
-      "id": "b9a7d1e3-0003-4a8c-9d2e-6f8a0b2c4d03",
-      "name": "Rechazar lectura",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.1,
-      "position": [
-        440,
-        160
-      ],
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: false, error: 'solo_local' }) }}",
-        "options": {
-          "responseCode": 403
+        "authentication": "headerAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PANEL_CLAVE",
+          "name": "Wings panel (clave)"
         }
       }
     },
@@ -209,13 +165,20 @@
         "path": "wings/panel/accion",
         "responseMode": "responseNode",
         "options": {
-          "allowedOrigins": "http://localhost:3001,http://127.0.0.1:3001"
+          "allowedOrigins": "*"
+        },
+        "authentication": "headerAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PANEL_CLAVE",
+          "name": "Wings panel (clave)"
         }
       }
     },
     {
       "id": "b9a7d1e3-0009-4a8c-9d2e-6f8a0b2c4d09",
-      "name": "¿Acción desde este PC?",
+      "name": "¿Llegó JSON?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
@@ -233,7 +196,7 @@
           "conditions": [
             {
               "id": "b9a7d1e3-1009-4a8c-9d2e-6f8a0b2c4d09",
-              "leftValue": "={{ /^(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test($json.headers?.host ?? '') && !$json.headers?.['x-forwarded-for'] && ['', 'http://localhost:3001', 'http://127.0.0.1:3001'].includes($json.headers?.origin ?? '') && String($json.headers?.['content-type'] ?? '').startsWith('application/json') }}",
+              "leftValue": "={{ String($json.headers?.['content-type'] ?? '').startsWith('application/json') }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -258,9 +221,9 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: false, error: 'solo_local' }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'no_json' }) }}",
         "options": {
-          "responseCode": 403
+          "responseCode": 400
         }
       }
     },
@@ -358,25 +321,7 @@
       "main": [
         [
           {
-            "node": "¿Lectura desde este PC?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "¿Lectura desde este PC?": {
-      "main": [
-        [
-          {
             "node": "Leer copia",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Rechazar lectura",
             "type": "main",
             "index": 0
           }
@@ -416,25 +361,7 @@
       "main": [
         [
           {
-            "node": "¿Acción desde este PC?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "¿Acción desde este PC?": {
-      "main": [
-        [
-          {
-            "node": "Cambiar estado",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Rechazar acción",
+            "node": "¿Llegó JSON?",
             "type": "main",
             "index": 0
           }
@@ -446,6 +373,24 @@
         [
           {
             "node": "Responder acción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Llegó JSON?": {
+      "main": [
+        [
+          {
+            "node": "Cambiar estado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rechazar acción",
             "type": "main",
             "index": 0
           }

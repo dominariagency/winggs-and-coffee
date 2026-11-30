@@ -138,31 +138,13 @@
         100
       ],
       "parameters": {
-        "method": "GET",
-        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblrIaUZGkiZLqv9X",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_platos",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "filterByFormula",
-              "value": "{Activo}"
-            },
-            {
-              "name": "sort[0][field]",
-              "value": "Orden"
-            },
-            {
-              "name": "sort[0][direction]",
-              "value": "asc"
-            },
-            {
-              "name": "pageSize",
-              "value": "100"
-            }
-          ]
-        },
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}",
         "options": {
           "pagination": {
             "pagination": {
@@ -183,9 +165,9 @@
         }
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },

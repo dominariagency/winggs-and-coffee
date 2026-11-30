@@ -79,6 +79,63 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - Falta: botones "✅ Confirmar" / "✏️ Cambiar algo" en el resumen, ubicación de Telegram, bajar el
     costo por mensaje y el nombre del bot en BotFather (Mai, `/setname`).
 
+- **Rediseño "carbón y brasa" (11-nov-2026, pedido de Mai: gradient mesh + glassmorphism y letras
+  nuevas): hecho en `menu/` y `panel/`, sin commit y sin publicar** (falta que Mai lo vea).
+  - Fondo oscuro cálido con manchas de color (mesh) y todo encima en vidrio esmerilado. En el menú
+    el mesh es fuerte; en el panel es suave y las tarjetas siguen claras, con la cabecera sólida
+    en el color del estado (los colores de estado de Mai no cambiaron).
+  - Letras en los dos: Bricolage Grotesque (títulos, precios) y Figtree (texto), de Google Fonts;
+    sin internet se usa la letra del sistema.
+  - Menú: portada con el nombre grande y `CONFIG.lema`, categorías en barra fija de vidrio, fotos
+    con brillo mientras cargan. Solo cambió la pantalla (`estilos.css`, `index.html` y 2 retoques
+    en `app.js`/`config.js`); la lógica y el contrato con n8n son los mismos.
+  - Se incluyó en el commit del 30-nov (Mai: "inclúyelo").
+
+- **Mudanza al VPS y a Supabase (30-nov-2026)**. Decisiones de Mai: Airtable gastaba muchas llamadas
+  y era lento → **Supabase**; ngrok y el Docker del PC → **n8n en el VPS** (Coolify, proyecto
+  "winggs"); el **panel y el menú también en el VPS** (adiós Netlify); bot **nuevo** para
+  domicilios (@Wings_domicilios_bot); @Restaurante_practicabot se queda con "Demo restaurante -
+  Asistente de Telegram" del n8n de Dominari (no tocarlo). Código en GitHub
+  `dominariagency/winggs-and-coffee` (**público**: "es solo una demo").
+  - Probado: el menú sale de Supabase (10 platos) y `test:pedido` 22/22 contra el VPS.
+  - **Lo de abajo que hable de Airtable, ngrok, Docker, Netlify o "solo desde este PC" es historia**:
+    lo que manda es esta sección y "Dónde vive cada cosa · desde el 30-nov".
+  - **No prender el Docker viejo** (`C:\Desarrollo\n8n-local`): al arrancar vuelve a registrar los
+    webhooks de Telegram hacia ngrok y se roba el bot de mesas.
+
+## Dónde vive cada cosa · desde el 30-nov-2026
+- **n8n**: https://n8n-winggs.2.25.80.168.sslip.io (Coolify en el VPS de Mai, con PostgreSQL). El MCP
+  `n8n-mcp` de Claude apunta ahí (`~/.claude.json`). Los 15 flujos tienen los mismos nombres y la
+  misma lógica de abajo, con ids nuevos: Alertas `ANJvaGYrIzDV92I3`, Cambiar estado `fedeq21wVUMAjiVB`,
+  Domicilio (pedido) `ulStnEIiyIckSoDU`, Domicilio (seguimiento) `VqJOMyodcfubl7FJ`, Domicilios
+  (agente IA) `6WB8qbhnZ9Sd3CfO`, Llamado `5yPrKKR6ExkxoWQK`, Menú (GET) `KgLaLV3uLonPiUYm`, Mesas
+  `jrzcmMkX1aIsy5r4`, Panel (API) `ZYOe3XJTGRgjwFrD`, Panel (guardar) `VfRoje1RXyLLzydz`, Pedido
+  borrador (POST) `pkH5tttNhOVpOy2g`, Pedido (borrador) `dBtYazp6H8VY50v9`, Pruebas del bot
+  `7g0UW0AURY3y821R`, Recordar `4EkoPGGT2ebaG8Ni`, Telegram `k1xQnpI00cybUqlk`. Data Tables:
+  `wings_chats` `fX5OJUN0hA7NTjtt`, `wings_candados` `cyJPPa2WK2DFyzc2`, `wings_panel` `XBeHN1Zsf1ZjhroK`.
+  Credenciales (las creó Mai): "Supabase account", "Anthropic account", "mesasdemowinggsbot",
+  "winggs_domicilios_bot" y "Header Auth account" (la clave del panel, encabezado `x-panel-clave`).
+  - n8n 2.x no deja publicar un flujo si un subflujo que llama no está publicado, y Mesas ↔
+    Recordar se llaman entre sí: para publicar desde cero, apagar "Lanzar recordatorio" en Mesas,
+    publicar Mesas, Telegram y Recordar, prenderlo y publicar Mesas otra vez.
+  - Al subir un flujo que tiene Error Workflow, Alertas ya debe estar publicado.
+- **Supabase**: proyecto `dgexzuhqqgyouxqjmynx` (https://dgexzuhqqgyouxqjmynx.supabase.co). Esquema
+  en `supabase/esquema.sql` y carta en `supabase/carta.sql` (se corren en el SQL Editor; los corre
+  Mai). Las columnas se llaman igual que los campos de Airtable y las funciones `at_*` (`at_platos`,
+  `at_revisar_pedidos`, `at_buscar_pedido`, `at_pedidos_cuenta`, `at_ultima_cuenta`, `at_crear`,
+  `at_leer`, `at_actualizar`) devuelven el mismo formato `{ records: [{ id, fields }] }`: por eso los
+  flujos casi no cambiaron. Los ids siguen el formato `rec` + 14 (la página y los flujos lo validan).
+  n8n entra con la clave `service_role` por `POST /rest/v1/rpc/at_*`; RLS prendido y sin políticas.
+  Los proyectos nuevos de Supabase no le dan permisos solos a `service_role`: el esquema lo hace.
+  Sin límite de llamadas como Airtable: los frenos viejos ("cuida las 1.000 llamadas") ya no hacen falta.
+- **Fotos de la carta**: en `menu/fotos/` (viajan con la página); el campo Foto guarda `fotos/<archivo>`.
+- **Menú**: https://menu-winggs.2.25.80.168.sslip.io (link de mesa `/?mesa=5`, domicilios `/?domicilio=1`).
+- **Panel**: https://panel-winggs.2.25.80.168.sslip.io. Pide la clave del panel la primera vez y la
+  guarda en el navegador. Panel (API) y Pruebas del bot ya no miran "localhost": piden la clave.
+- **Pruebas de integración**: apuntan al VPS. Las del bot, panel y domicilios necesitan la clave:
+  en PowerShell `$env:PANEL_CLAVE = '...'` antes de `npm run test:bot` (ver `pruebas/integracion/clave.mjs`).
+  `npm run test:sql` prueba `supabase/esquema.sql` en un Postgres en memoria (PGlite), sin internet.
+
 ## Qué es
 Sistema de pedidos por QR + WhatsApp para un restaurante de 3 pisos, cliente de Dominari
 (agencia de IA de Mai). Problemas del dueño: subir a los pisos altos a tomar pedidos es lento

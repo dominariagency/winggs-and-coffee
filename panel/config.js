@@ -3,7 +3,7 @@
 export const CONFIG = {
   restaurante: 'Demo Wings',
 
-  // Webhooks de n8n en este mismo PC, sin "/" al final. Solo responden a la página del panel
-  // abierta en este PC (http://localhost:3001): por ngrok o desde otra página dan 403.
-  n8n: 'http://localhost:5678/webhook',
+  // Webhooks de n8n en el VPS, sin "/" al final. Piden la clave del panel (encabezado
+  // x-panel-clave): el panel la pregunta la primera vez y la guarda en el navegador.
+  n8n: 'https://n8n-winggs.2.25.80.168.sslip.io/webhook',
 };

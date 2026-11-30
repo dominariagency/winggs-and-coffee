@@ -97,29 +97,19 @@
         -100
       ],
       "parameters": {
-        "method": "GET",
-        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_revisar_pedidos",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "filterByFormula",
-              "value": "={{ $json.formula_revisar }}"
-            },
-            {
-              "name": "pageSize",
-              "value": "100"
-            }
-          ]
-        },
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_codigos: $json.candidatos, p_mesa: $json.mesa }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },
@@ -180,29 +170,19 @@
         -300
       ],
       "parameters": {
-        "method": "GET",
-        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblrIaUZGkiZLqv9X",
+        "method": "POST",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_platos",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "filterByFormula",
-              "value": "={{ $json.formula_platos }}"
-            },
-            {
-              "name": "pageSize",
-              "value": "100"
-            }
-          ]
-        },
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_ids: [...new Set($('Validar pedido').first().json.items.map((i) => i.plato_id))] }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },
@@ -264,18 +244,18 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://api.airtable.com/v0/app9xEZlxsrLvMmT5/tblFk9PsUDCs7B8YG",
+        "url": "https://dgexzuhqqgyouxqjmynx.supabase.co/rest/v1/rpc/at_crear",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "airtableTokenApi",
+        "nodeCredentialType": "supabaseApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.cuerpo) }}",
+        "jsonBody": "={{ JSON.stringify({ p_tabla: 'pedidos', p_cuerpo: $json.cuerpo }) }}",
         "options": {}
       },
       "credentials": {
-        "airtableTokenApi": {
-          "id": "SSeV7gQV2Mfd0nPR",
-          "name": "Airtable Demo Wings"
+        "supabaseApi": {
+          "id": "SUPABASE_WINGS",
+          "name": "Supabase Wings"
         }
       }
     },

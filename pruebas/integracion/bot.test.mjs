@@ -6,8 +6,8 @@
 // 5 y 10 s). No correrlas en bucle.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { BASE, fetchSinClave } from './clave.mjs';
 
-const BASE = (process.env.N8N_URL || 'http://localhost:5678/webhook').replace(/\/+$/, '');
 const MESA = 12;
 const NOTA = 'PRUEBA AUTOMÁTICA';
 const CORRIDA = Date.now().toString(36);
@@ -91,20 +91,26 @@ before(async () => {
   assert.ok(platos.length >= 2, 'el menú necesita al menos 2 platos disponibles');
 });
 
-test('el endpoint de pruebas rechaza lo que entra por internet (ngrok)', async () => {
-  const r = await fetch('https://polka-deflected-playset.ngrok-free.dev/webhook/wings/prueba-bot', {
+test('el endpoint de pruebas rechaza lo que llega sin la clave o sin chat de prueba', async () => {
+  const sinClave = await fetchSinClave(`${BASE}/wings/prueba-bot`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': '1' },
-    body: JSON.stringify({ chat: 'prueba-ngrok', tipo: 'inicio', dato: 'mesa1' }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat: 'prueba-sinclave', tipo: 'inicio', dato: 'mesa1' }),
   });
-  assert.equal(r.status, 403);
+  assert.ok([401, 403].includes(sinClave.status), `sin clave dio ${sinClave.status}`);
+  const chatReal = await fetch(`${BASE}/wings/prueba-bot`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat: '8017837007', tipo: 'inicio', dato: 'mesa1' }),
+  });
+  assert.equal(chatReal.status, 400, 'un chat que no es prueba-... no debe pasar');
 });
 
 test('QR de mesa: bienvenida con el link del menú de esa mesa', async () => {
   const r = await bot(chatNuevo('qr'), 'inicio', { dato: `mesa${MESA}`, nombre: 'Ana María' });
   assert.match(texto(r), /¡Hola, Ana! 👋/);
   assert.match(texto(r), new RegExp(`mesa ${MESA}`));
-  assert.ok(texto(r).includes(`https://demo-wings.netlify.app/?mesa=${MESA}`));
+  assert.ok(texto(r).includes(`https://menu-winggs.2.25.80.168.sslip.io/?mesa=${MESA}`));
   assert.deepEqual(datos(r), ['mesero', 'cuenta']);
 });
 

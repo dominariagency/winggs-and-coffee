@@ -2,7 +2,7 @@
   "name": "demo-wings",
   "private": true,
   "type": "module",
-  "description": "Pedidos por QR para restaurante (demo de Dominari): menú web + n8n + Airtable",
+  "description": "Pedidos por QR para restaurante (demo de Dominari): menú web + n8n + Supabase",
   "scripts": {
     "menu": "npx --yes serve@14 menu -l 3000 -n",
     "panel": "npx --yes serve@14 panel -l 3001 -n",
@@ -11,6 +11,10 @@
     "test:bot": "node --test --test-concurrency=1 pruebas/integracion/bot.test.mjs",
     "test:panel": "node --test --test-concurrency=1 pruebas/integracion/panel.test.mjs",
     "test:domicilio": "node --test --test-concurrency=1 pruebas/integracion/domicilio.test.mjs",
-    "test:publicada": "node --test pruebas/publicada/*.test.mjs"
+    "test:publicada": "node --test pruebas/publicada/*.test.mjs",
+    "test:sql": "node --test pruebas/sql/*.test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.2.17"
   }
 }

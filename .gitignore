@@ -8,3 +8,6 @@ node_modules/
 # Basura del sistema
 Thumbs.db
 desktop.ini
+
+# Exportes de Airtable (traen links que vencen)
+datos/*.csv

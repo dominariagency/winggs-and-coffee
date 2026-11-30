@@ -9,8 +9,8 @@
 // 31 s a que venza el candado para probar el pedido repetido). No correrlas en bucle.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { BASE } from './clave.mjs';
 
-const BASE = (process.env.N8N_URL || 'http://localhost:5678/webhook').replace(/\/+$/, '');
 const PANEL = 'http://localhost:3001'; // origen de la página del panel
 const CORRIDA = Date.now().toString(36);
 const COSTO_DOMICILIO = 3000;

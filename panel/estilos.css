@@ -1,38 +1,43 @@
-/* Mismos colores y letra que el menú (menu/estilos.css). Cambiar aquí cuando llegue la marca real. */
+/* Panel de recepción · "carbón y brasa" (rediseño del 11-nov-2026).
+   Fondo oscuro cálido con un degradado de brasa (el único efecto fuerte de la pantalla), columnas de
+   vidrio y tarjetas claras que se leen de lejos. Los colores de estado son los que eligió Mai el 8-nov. */
 :root {
-  --primario: #c2410c;
-  --primario-oscuro: #9a3412;
-  --primario-suave: #fff1e8;
-  --fondo: #f6efe8;
-  --columna: #efe5dc;
+  --carbon: #17110e;          /* fondo */
+  --carbon-2: #241a15;
+  --brasa: #c2410c;           /* el naranja del menú: el acento de la marca */
+  --brasa-viva: #f97316;
+  --hueso: #f6efe8;           /* texto sobre el fondo oscuro */
+  --hueso-suave: #c9bcb1;
+  --vidrio: rgb(255 255 255 / 0.055);
+  --vidrio-borde: rgb(255 255 255 / 0.10);
   --tarjeta: #ffffff;
   --texto: #1c1917;
-  --texto-suave: #6b625c;
-  --borde: #e7dbcf;
+  --texto-suave: #5f5650;
   --peligro: #b91c1c;
-  --alerta-fondo: #fef3c7;
-  --alerta-texto: #78350f;
-  --verde: #15803d;
-  --rojo: #b91c1c;
-  --rojo-suave: #fdecec;
-  /* Color de cada estado y de cada llamado: pinta toda la tarjeta o la caja (pedido de Mai, 8-nov).
-     El color fuerte va en bordes, etiquetas y botones con letra blanca (contraste de 4,5:1 o más),
-     menos el amarillo, que lleva letra oscura (con blanca no se lee). */
-  --nuevo: #dc2626;        --nuevo-suave: #fee2e2;        /* rojo */
-  --preparacion: #eab308;  --preparacion-suave: #fef9c3;  /* amarillo (letra oscura) */
-  --camino: #2563eb;       --camino-suave: #dbeafe;       /* azul */
+  --alerta-texto: #7c2d12;
+  --verde: #22c55e;
+  --rojo: #dc2626;
+  /* Color de cada estado y de cada llamado (pedido de Mai, 8-nov). El fuerte va en la cabecera de la
+     tarjeta, el borde y los botones con letra blanca; el suave es el cuerpo de la tarjeta.
+     El amarillo lleva letra oscura (con blanca no se lee). */
+  --nuevo: #dc2626;        --nuevo-suave: #fde8e8;        /* rojo */
+  --preparacion: #eab308;  --preparacion-suave: #fef6c7;  /* amarillo (letra oscura) */
+  --camino: #2563eb;       --camino-suave: #e0eaff;       /* azul */
   --entregado: #15803d;    --entregado-suave: #dcfce7;    /* verde (también el botón Atendido) */
-  --cancelado: #6b7280;    --cancelado-suave: #f3f4f6;    /* gris */
+  --cancelado: #6b7280;    --cancelado-suave: #eceef1;    /* gris */
   --cuenta: #9333ea;       --cuenta-suave: #f3e8ff;       /* morado */
   --mesero: #db2777;       --mesero-suave: #fce7f3;       /* rosado */
-  --domicilio: #0f766e;    /* turquesa: franja y borde de los domicilios (pieza D), con letra blanca */
-  --radio: 14px;
-  --sombra: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 14px rgb(0 0 0 / 0.06);
-  --fuente: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --domicilio: #0f766e;    /* turquesa: borde y bloque de entrega de los domicilios (pieza D) */
+  --radio: 16px;
+  --sombra: 0 2px 4px rgb(0 0 0 / 0.25), 0 14px 32px rgb(0 0 0 / 0.35);
+  /* Las mismas letras del menú: Bricolage Grotesque en títulos y números grandes, Figtree en el texto. */
+  --fuente: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --fuente-titulos: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
+  color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { background: var(--fondo); -webkit-text-size-adjust: 100%; }
+html { background: var(--carbon); -webkit-text-size-adjust: 100%; }
 /* En una TV o pantalla grande, todo un poco más grande para leer de lejos. */
 @media (min-width: 1600px) { html { font-size: 19px; } }
 
@@ -40,9 +45,16 @@ body {
   margin: 0;
   min-height: 100dvh;
   font-family: var(--fuente);
-  background: var(--fondo);
-  color: var(--texto);
+  color: var(--hueso);
   line-height: 1.35;
+  /* Brasa: manchas de luz cálida sobre el carbón, quietas (no distraen). */
+  background:
+    radial-gradient(60vw 50vh at 8% -10%, rgb(194 65 12 / 0.45), transparent 70%),
+    radial-gradient(45vw 45vh at 95% 5%, rgb(234 88 12 / 0.22), transparent 70%),
+    radial-gradient(55vw 55vh at 70% 110%, rgb(127 29 29 / 0.40), transparent 70%),
+    radial-gradient(40vw 40vh at 0% 100%, rgb(15 118 110 / 0.18), transparent 70%),
+    linear-gradient(180deg, var(--carbon-2), var(--carbon));
+  background-attachment: fixed;
 }
 button { font: inherit; }
 [hidden] { display: none !important; }
@@ -57,60 +69,69 @@ button { font: inherit; }
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding: 10px 16px;
-  background: var(--tarjeta);
-  border-bottom: 1px solid var(--borde);
+  padding: 12px 20px;
+  background: rgb(23 17 14 / 0.72);
+  border-bottom: 1px solid var(--vidrio-borde);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
 }
-.barra__titulo { margin: 0; font-size: 1.3rem; font-weight: 800; letter-spacing: -0.01em; }
-.barra__lado { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.conexion { font-size: 0.9rem; color: var(--texto-suave); white-space: nowrap; }
-.conexion::before { content: "●"; margin-right: 6px; color: var(--texto-suave); }
+.barra__titulo {
+  margin: 0;
+  font-family: var(--fuente-titulos);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+.barra__titulo #nombre-restaurante { color: var(--brasa-viva); }
+.barra__lado { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.conexion { font-size: 0.95rem; color: var(--hueso-suave); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.conexion::before { content: "●"; margin-right: 6px; color: var(--hueso-suave); }
 .conexion--viva::before { color: var(--verde); }
-.conexion--caida { color: var(--rojo); font-weight: 700; }
+.conexion--caida { color: #fca5a5; font-weight: 700; }
 .conexion--caida::before { color: var(--rojo); }
 
 .aviso-conexion {
-  padding: 10px 16px;
-  background: var(--rojo-suave);
-  color: var(--rojo);
-  border-bottom: 1px solid #f5c2c2;
-  font-weight: 600;
+  padding: 10px 20px;
+  background: var(--rojo);
+  color: #fff;
+  font-weight: 700;
 }
 
 /* ---------- Botones ---------- */
 .boton {
   flex: 1 1 auto;
-  min-height: 44px;
+  min-height: 46px;
   padding: 8px 14px;
   border: 0;
-  border-radius: 10px;
-  background: var(--primario);
+  border-radius: 12px;
+  background: var(--brasa);
   color: #fff;
-  font-weight: 700;
+  font-weight: 800;
   cursor: pointer;
 }
-.boton:hover { background: var(--primario-oscuro); }
+.boton:hover { filter: brightness(0.9); }
 .boton:disabled { opacity: 0.5; cursor: progress; }
 .boton:focus-visible, .deshacer__boton:focus-visible, summary:focus-visible {
-  outline: 3px solid #1d4ed8;
+  outline: 3px solid #60a5fa;
   outline-offset: 2px;
 }
-.boton--claro { background: var(--tarjeta); color: var(--texto); border: 2px solid var(--borde); }
-.boton--claro:hover { background: var(--primario-suave); }
+.boton--claro { background: var(--tarjeta); color: var(--texto); border: 2px solid #e7dbcf; }
+.boton--claro:hover { background: #fff1e8; filter: none; }
+/* El botón del sonido va sobre la barra oscura. */
+.barra .boton--claro { background: transparent; color: var(--hueso); border-color: var(--vidrio-borde); }
+.barra .boton--claro:hover { background: var(--vidrio); }
 .boton--chico { flex: none; min-height: 38px; padding: 6px 12px; font-size: 0.9rem; }
-.boton--peligro { flex: 0 0 auto; background: var(--tarjeta); color: var(--peligro); border: 2px solid var(--peligro); }
-.boton--peligro:hover { background: var(--rojo-suave); }
+.boton--peligro { flex: 0 0 auto; background: transparent; color: var(--peligro); border: 2px solid currentColor; }
+.boton--peligro:hover { background: rgb(185 28 28 / 0.08); filter: none; }
 .boton--peligro-lleno { background: var(--peligro); }
-.boton--peligro-lleno:hover { background: #991b1b; }
 .boton--grande { width: 100%; min-height: 52px; font-size: 1.1rem; }
 /* Cada botón lleva el color del estado al que pasa el pedido (Atendido, el de entregado: verde). */
 .boton--preparacion { --b: var(--preparacion); color: var(--texto); }
 .boton--camino { --b: var(--camino); }
 .boton--entregado { --b: var(--entregado); }
 .boton--preparacion, .boton--camino, .boton--entregado { background: var(--b); }
-.boton--preparacion:hover, .boton--camino:hover, .boton--entregado:hover { background: var(--b); filter: brightness(0.85); }
 
-/* ---------- Etiquetas: estado de la tarjeta y tiempo de espera ---------- */
+/* ---------- Etiquetas: tiempo de espera y lista de cerrados ---------- */
 .chip {
   display: inline-block;
   padding: 2px 10px;
@@ -121,67 +142,70 @@ button { font: inherit; }
   font-weight: 800;
   white-space: nowrap;
 }
-/* ⏱ Tiempo desde que llegó. Siempre con fondo blanco para que resalte en cualquier tarjeta:
+/* ⏱ Tiempo desde que llegó. Siempre con fondo blanco para que resalte sobre cualquier color:
    normal, borde y letra amarillos desde 10 min, y toda roja desde 20. */
 .espera {
   display: inline-block;
-  padding: 1px 10px;
-  border: 2px solid rgb(0 0 0 / 0.12);
+  padding: 2px 10px;
+  border: 2px solid rgb(0 0 0 / 0.10);
   border-radius: 999px;
   background: #fff;
   color: var(--texto);
   font-size: 0.9rem;
-  font-weight: 700;
+  font-weight: 800;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .espera--amarillo { border-color: #ca8a04; color: #854d0e; }
-.espera--rojo { border-color: var(--rojo); background: var(--rojo); color: #fff; }
+.espera--rojo { border-color: #fff; background: var(--rojo); color: #fff; }
 
 /* ---------- Llamados (la cuenta y el mesero) ---------- */
 .llamados {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 16px 0;
+  gap: 12px;
+  padding: 16px 20px 0;
 }
-/* Toda la caja en el color del llamado: el mesero en rosado y la cuenta en morado. */
+/* Toda la caja en el color del llamado, sólido: el mesero en rosado y la cuenta en morado. */
 .llamado {
   --c: var(--mesero);
-  --c-suave: var(--mesero-suave);
-  --c-pulso: rgb(219 39 119 / 0.5);
+  --c-pulso: rgb(219 39 119 / 0.55);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  padding: 8px 8px 8px 14px;
-  background: var(--c-suave);
-  border: 3px solid var(--c);
-  border-radius: var(--radio);
+  padding: 8px 8px 8px 16px;
+  background: var(--c);
+  color: #fff;
+  border-radius: 999px;
   box-shadow: var(--sombra);
 }
-.llamado--mesero { --c: var(--mesero); --c-suave: var(--mesero-suave); --c-pulso: rgb(219 39 119 / 0.5); }
-.llamado--cuenta { --c: var(--cuenta); --c-suave: var(--cuenta-suave); --c-pulso: rgb(147 51 234 / 0.5); }
+.llamado--mesero { --c: var(--mesero); --c-pulso: rgb(219 39 119 / 0.55); }
+.llamado--cuenta { --c: var(--cuenta); --c-pulso: rgb(147 51 234 / 0.55); }
 .llamado__icono { font-size: 1.4rem; }
-.llamado__texto { font-weight: 700; }
-.llamado .boton { flex: none; }
+.llamado__texto { font-weight: 800; font-size: 1.05rem; }
+.llamado .boton { flex: none; border-radius: 999px; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6); }
 
-/* ---------- Columnas y tarjetas ---------- */
+/* ---------- Columnas (vidrio) y tarjetas ---------- */
 .tablero {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: 16px;
-  padding: 16px;
+  gap: 18px;
+  padding: 18px 20px;
 }
-.cargando { grid-column: 1 / -1; color: var(--texto-suave); }
+.cargando { grid-column: 1 / -1; color: var(--hueso-suave); }
 
 .columna {
-  --c: var(--texto);
-  min-height: 140px;
-  padding: 12px;
-  background: var(--columna);
-  border-top: 6px solid var(--c);
+  --c: var(--hueso);
+  min-height: 160px;
+  padding: 14px;
+  background: var(--vidrio);
+  border: 1px solid var(--vidrio-borde);
+  border-top: 5px solid var(--c);
   border-radius: var(--radio);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 .columna--nuevo { --c: var(--nuevo); }
 .columna--preparacion { --c: var(--preparacion); --c-letra: var(--texto); }
@@ -190,8 +214,11 @@ button { font: inherit; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0 0 10px;
-  font-size: 1.1rem;
+  margin: 0 2px 12px;
+  font-family: var(--fuente-titulos);
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 .columna__cuenta {
   min-width: 2em;
@@ -199,98 +226,120 @@ button { font: inherit; }
   border-radius: 999px;
   background: var(--c);
   color: var(--c-letra, #fff);
-  font-size: 0.9rem;
+  font-size: 1rem;
   text-align: center;
 }
-.columna__vacia { margin: 8px 2px; color: var(--texto-suave); }
+.columna__vacia { margin: 10px 2px; color: var(--hueso-suave); }
 
-/* Toda la tarjeta en el color de su estado: nuevo rojo, en preparación amarillo, va para la mesa azul. */
+/* La tarjeta va en el color de su estado: cabecera sólida, borde y cuerpo suave. */
 .tarjeta {
   --c: var(--nuevo);
   --c-suave: var(--nuevo-suave);
-  --c-pulso: rgb(220 38 38 / 0.5);
-  margin-bottom: 12px;
-  padding: 12px 14px;
+  --c-letra: #fff;
+  --c-pulso: rgb(220 38 38 / 0.6);
+  margin-bottom: 14px;
+  overflow: hidden;
   background: var(--c-suave);
-  border: 3px solid var(--c);
+  color: var(--texto);
+  border: 2px solid var(--c);
   border-radius: var(--radio);
   box-shadow: var(--sombra);
 }
 .tarjeta:last-child { margin-bottom: 0; }
-.tarjeta--nuevo { --c: var(--nuevo); --c-suave: var(--nuevo-suave); --c-pulso: rgb(220 38 38 / 0.5); }
-.tarjeta--preparacion { --c: var(--preparacion); --c-suave: var(--preparacion-suave); --c-letra: var(--texto); }
-.tarjeta--camino { --c: var(--camino); --c-suave: var(--camino-suave); }
-/* Domicilio: franja y borde turquesa para no confundirlo con una mesa; el fondo sigue el color del estado. */
-.tarjeta--domicilio { padding-top: 0; overflow: hidden; border: 4px solid var(--domicilio); }
-.tarjeta__franja {
+.tarjeta--nuevo { --c: var(--nuevo); --c-suave: var(--nuevo-suave); --c-pulso: rgb(220 38 38 / 0.6); }
+.tarjeta--preparacion { --c: var(--preparacion); --c-suave: var(--preparacion-suave); --c-letra: var(--texto); --c-pulso: rgb(234 179 8 / 0.6); }
+.tarjeta--camino { --c: var(--camino); --c-suave: var(--camino-suave); --c-pulso: rgb(37 99 235 / 0.6); }
+/* Domicilio: borde turquesa (para no confundirlo con una mesa) y el bloque de entrega en turquesa;
+   la cabecera sigue el color del estado. */
+.tarjeta--domicilio { border: 4px solid var(--domicilio); }
+
+.tarjeta__cabeza {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 -14px 8px;
-  padding: 8px 14px;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--c);
+  color: var(--c-letra);
+}
+.tarjeta__mesa {
+  font-family: var(--fuente-titulos);
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.015em;
+}
+.tarjeta__codigo {
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  opacity: 0.85;
+}
+.tarjeta__cabeza .espera { margin-left: auto; }
+.tarjeta__cuerpo { padding: 12px 14px 14px; }
+.tarjeta__cliente { margin: 0 0 8px; font-weight: 700; color: var(--texto-suave); }
+
+.tarjeta__franja {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
   background: var(--domicilio);
   color: #fff;
-  font-size: 1.15rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
 }
-.tarjeta__franja .tarjeta__codigo { color: #fff; }
-.tarjeta__entrega {
-  margin: 0 0 10px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: rgb(255 255 255 / 0.85);
+.tarjeta__entrega { display: grid; gap: 2px; }
+.tarjeta__entrega p { margin: 0; }
+.tarjeta__entrega strong { font-size: 1.05rem; }
+
+.tarjeta__lineas {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 1.1rem;
 }
-.tarjeta__entrega p { margin: 2px 0; }
-.tarjeta__domicilio { margin: 8px 0 0; color: var(--texto-suave); }
-.tarjeta__cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.tarjeta__mesa { font-size: 1.5rem; font-weight: 800; }
-.tarjeta__codigo {
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--texto-suave);
-}
-.tarjeta__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  margin: 4px 0 10px;
-  font-size: 0.95rem;
-}
-.tarjeta__cliente { font-weight: 600; }
-.tarjeta__lineas { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 1.05rem; }
-.tarjeta__nota { display: block; margin-left: 1.9em; color: var(--alerta-texto); font-size: 0.95rem; }
+.tarjeta__lineas li { display: grid; grid-template-columns: 2.3em 1fr; align-items: baseline; }
+.tarjeta__cantidad { font-family: var(--fuente-titulos); font-weight: 800; font-size: 1.2rem; }
+.tarjeta__nota { grid-column: 2; color: var(--alerta-texto); font-size: 0.95rem; font-weight: 600; }
 .tarjeta__nota-general {
-  margin: 8px 0 0;
-  padding: 6px 8px;
+  margin: 10px 0 0;
+  padding: 6px 10px;
   border-left: 4px solid var(--alerta-texto);
   border-radius: 8px;
-  background: rgb(255 255 255 / 0.85);
+  background: rgb(255 255 255 / 0.8);
   color: var(--alerta-texto);
+  font-weight: 600;
 }
-.tarjeta__total { margin: 8px 0 10px; font-weight: 800; }
+.tarjeta__pie {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0;
+  padding-top: 10px;
+  border-top: 1px dashed rgb(0 0 0 / 0.18);
+}
+.tarjeta__domicilio { color: var(--texto-suave); font-size: 0.95rem; }
+.tarjeta__total { margin-left: auto; font-family: var(--fuente-titulos); font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .tarjeta__botones { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Recordatorio: pedido nuevo o llamado con 3 min o más sin que nadie lo toque (parpadea en su color). */
 .tarjeta--recordar, .llamado--recordar { animation: parpadeo 0.9s ease-in-out infinite alternate; }
 @keyframes parpadeo {
-  from { box-shadow: 0 0 0 0 transparent; }
-  to { box-shadow: 0 0 0 7px var(--c-pulso); }
+  from { box-shadow: var(--sombra), 0 0 0 0 transparent; }
+  to { box-shadow: var(--sombra), 0 0 0 8px var(--c-pulso); }
 }
 
 /* ---------- Entregados y cancelados ---------- */
 .cerrados {
-  margin: 0 16px 110px;
-  padding: 10px 14px;
-  background: var(--tarjeta);
+  margin: 0 20px 110px;
+  padding: 12px 16px;
+  background: var(--vidrio);
+  border: 1px solid var(--vidrio-borde);
   border-radius: var(--radio);
-  box-shadow: var(--sombra);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
-.cerrados summary { font-weight: 700; cursor: pointer; }
-.cerrados__lista { display: grid; gap: 6px; margin: 10px 0 2px; padding: 0; list-style: none; }
+.cerrados summary { font-weight: 800; cursor: pointer; }
+.cerrados__lista { display: grid; gap: 6px; margin: 12px 0 2px; padding: 0; list-style: none; }
 /* Entregado en verde y cancelado en gris, toda la fila. */
 .cerrados__fila {
   --c: var(--entregado);
@@ -300,7 +349,7 @@ button { font: inherit; }
   align-items: center;
   gap: 4px 12px;
   padding: 6px 10px;
-  border: 2px solid var(--c);
+  border-left: 6px solid var(--c);
   border-radius: 10px;
   background: var(--c-suave);
   color: var(--texto-suave);
@@ -308,9 +357,9 @@ button { font: inherit; }
 .cerrados__fila--entregado { --c: var(--entregado); --c-suave: var(--entregado-suave); }
 .cerrados__fila--cancelado { --c: var(--cancelado); --c-suave: var(--cancelado-suave); }
 .cerrados__fila strong { color: var(--texto); }
-.cerrados__vacia { color: var(--texto-suave); }
+.cerrados__vacia { color: var(--hueso-suave); }
 
-/* ---------- Deshacer, avisos y diálogos ---------- */
+/* ---------- Deshacer, avisos y diálogos (claros, para que resalten sobre el fondo oscuro) ---------- */
 .deshacer {
   position: fixed;
   z-index: 30;
@@ -323,8 +372,9 @@ button { font: inherit; }
   padding: 8px 8px 8px 18px;
   transform: translateX(-50%);
   border-radius: 999px;
-  background: #1c1917;
-  color: #fff;
+  background: #fff;
+  color: var(--texto);
+  font-weight: 700;
   box-shadow: var(--sombra);
 }
 .deshacer__boton {
@@ -333,8 +383,8 @@ button { font: inherit; }
   padding: 8px 14px;
   border: 0;
   border-radius: 999px;
-  background: #fff;
-  color: #1c1917;
+  background: var(--texto);
+  color: #fff;
   font-weight: 800;
   cursor: pointer;
 }
@@ -343,25 +393,29 @@ button { font: inherit; }
   position: fixed;
   z-index: 40;
   left: 50%;
-  top: 76px;
+  top: 80px;
   max-width: calc(100vw - 32px);
-  padding: 10px 16px;
+  padding: 12px 18px;
   transform: translateX(-50%);
-  border-radius: 999px;
-  background: #1c1917;
-  color: #fff;
+  border-radius: 14px;
+  border-left: 6px solid var(--brasa-viva);
+  background: #fff;
+  color: var(--texto);
+  font-weight: 700;
   box-shadow: var(--sombra);
 }
 
 .dialogo {
   width: min(440px, calc(100vw - 32px));
-  padding: 20px;
+  padding: 22px;
   border: 0;
   border-radius: var(--radio);
-  box-shadow: 0 10px 40px rgb(0 0 0 / 0.25);
+  background: #fff;
+  color: var(--texto);
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.5);
 }
-.dialogo::backdrop { background: rgb(0 0 0 / 0.45); }
-.dialogo__titulo { margin: 0 0 8px; font-size: 1.2rem; font-weight: 800; }
+.dialogo::backdrop { background: rgb(0 0 0 / 0.6); }
+.dialogo__titulo { margin: 0 0 8px; font-family: var(--fuente-titulos); font-size: 1.3rem; font-weight: 800; }
 .dialogo__texto { margin: 0 0 16px; color: var(--texto-suave); }
 .dialogo__botones { display: flex; gap: 10px; flex-wrap: wrap; }
 
@@ -372,21 +426,27 @@ button { font: inherit; }
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgb(28 25 23 / 0.55);
+  background: rgb(23 17 14 / 0.7);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 .empezar__caja {
   width: min(400px, 100%);
-  padding: 24px;
+  padding: 26px;
   border-radius: var(--radio);
-  background: var(--tarjeta);
+  background: #fff;
+  color: var(--texto);
   text-align: center;
-  box-shadow: 0 10px 40px rgb(0 0 0 / 0.25);
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.5);
 }
-.empezar__titulo { margin: 0 0 8px; font-size: 1.4rem; font-weight: 800; }
+.empezar__titulo { margin: 0 0 8px; font-family: var(--fuente-titulos); font-size: 1.5rem; font-weight: 800; }
 
 /* Tablet vertical o ventana angosta: las columnas se apilan. */
 @media (max-width: 900px) {
-  .tablero { grid-template-columns: 1fr; }
+  .tablero { grid-template-columns: 1fr; padding: 16px; }
+  .llamados { padding: 16px 16px 0; }
+  .cerrados { margin: 0 16px 110px; }
+  .barra { padding: 10px 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

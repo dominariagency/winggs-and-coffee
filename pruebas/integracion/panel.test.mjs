@@ -6,8 +6,8 @@
 // otra vez). No correrlas en bucle.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { BASE, fetchSinClave } from './clave.mjs';
 
-const BASE = (process.env.N8N_URL || 'http://localhost:5678/webhook').replace(/\/+$/, '');
 const PANEL = 'http://localhost:3001'; // origen de la página del panel
 const MESA = 12;
 const NOTA = 'PRUEBA AUTOMÁTICA';
@@ -90,27 +90,23 @@ before(async () => {
   assert.ok(platos.length >= 2, 'el menú necesita al menos 2 platos disponibles');
 });
 
-test('la API del panel solo responde a la página del panel en este PC', async () => {
-  const ngrok = await fetch('https://polka-deflected-playset.ngrok-free.dev/webhook/wings/panel', {
-    headers: { 'ngrok-skip-browser-warning': '1' },
+test('la API del panel solo responde con la clave del panel', async () => {
+  const sinClave = await fetchSinClave(`${BASE}/wings/panel`);
+  assert.ok([401, 403].includes(sinClave.status), `sin clave no debe responder (dio ${sinClave.status})`);
+  const malaClave = await fetch(`${BASE}/wings/panel`, { headers: { 'x-panel-clave': 'no-es-la-clave' } });
+  assert.ok([401, 403].includes(malaClave.status), `con otra clave no debe responder (dio ${malaClave.status})`);
+  const accionSinClave = await fetchSinClave(`${BASE}/wings/panel/accion`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tipo: 'pedido', id: 'recAAAAAAAAAAAAAA', accion: 'cancelar' }),
   });
-  assert.equal(ngrok.status, 403, 'por internet (ngrok) no debe responder');
-  const reenviado = await fetch(`${BASE}/wings/panel`, { headers: { 'X-Forwarded-For': '1.2.3.4' } });
-  assert.equal(reenviado.status, 403);
-  const otraPagina = await fetch(`${BASE}/wings/panel`, { headers: { Origin: 'https://otra.example' } });
-  assert.equal(otraPagina.status, 403);
+  assert.ok([401, 403].includes(accionSinClave.status), `una acción sin clave no debe pasar (dio ${accionSinClave.status})`);
   const formulario = await fetch(`${BASE}/wings/panel/accion`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: 'tipo=pedido&id=recAAAAAAAAAAAAAA&accion=cancelar',
   });
-  assert.equal(formulario.status, 403, 'una acción sin JSON no debe pasar (se saltaría el permiso del navegador)');
-  const accionOtraPagina = await fetch(`${BASE}/wings/panel/accion`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: 'https://otra.example' },
-    body: JSON.stringify({ tipo: 'pedido', id: 'recAAAAAAAAAAAAAA', accion: 'cancelar' }),
-  });
-  assert.equal(accionOtraPagina.status, 403);
+  assert.equal(formulario.status, 400, 'una acción sin JSON no debe pasar');
   const invalida = await accion('pedido', 'nada', 'preparar');
   assert.equal(invalida.ok, false);
   assert.equal(invalida.resultado, 'no_valido');

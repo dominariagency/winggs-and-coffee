@@ -16,7 +16,7 @@
         -340
       ],
       "parameters": {
-        "content": "## Wings · Pruebas del bot\n`POST /webhook/wings/prueba-bot` para probar *Wings · Mesas* **sin Telegram** (canal `prueba`). Lo usa `npm run test:bot`.\n\n- `{ chat, nombre, tipo, texto, dato }` → responde lo que contestaría el bot (`respuestas`, `cerrar`, `avisos`).\n- `{ tipo: 'ver_sesion', chat }` → devuelve la fila de `wings_chats` (para revisar recordatorios).\n- `{ tipo: 'estado', chat, objeto: 'pedido' | 'llamado', id, accion }` → llama a *Wings · Cambiar estado* (hace de recepción en las pruebas automáticas; en la demo, recepción es el panel). Sirve con cualquier pedido, también los de Telegram: así se prueban los avisos en el celular.\n- `{ tipo: 'domicilio', chat, accion: 'cotizar' | 'guardar', items, cliente, direccion, telefono, pago, nota }` → llama a *Wings · Domicilio (pedido)* con canal `prueba` (lo usa `npm run test:domicilio`).\n\n**Solo acepta llamadas hechas desde este PC** (`localhost`, sin `x-forwarded-for`): lo que entra por ngrok recibe 403.",
+        "content": "## Wings · Pruebas del bot\n`POST /webhook/wings/prueba-bot` para probar *Wings · Mesas* **sin Telegram** (canal `prueba`). Lo usa `npm run test:bot`.\n\n- `{ chat, nombre, tipo, texto, dato }` → responde lo que contestaría el bot (`respuestas`, `cerrar`, `avisos`).\n- `{ tipo: 'ver_sesion', chat }` → devuelve la fila de `wings_chats` (para revisar recordatorios).\n- `{ tipo: 'estado', chat, objeto: 'pedido' | 'llamado', id, accion }` → llama a *Wings · Cambiar estado* (hace de recepción en las pruebas automáticas; en la demo, recepción es el panel). Sirve con cualquier pedido, también los de Telegram: así se prueban los avisos en el celular.\n- `{ tipo: 'domicilio', chat, accion: 'cotizar' | 'guardar', items, cliente, direccion, telefono, pago, nota }` → llama a *Wings · Domicilio (pedido)* con canal `prueba` (lo usa `npm run test:domicilio`).\n\n**Solo acepta llamadas hechas desde este PC** (`localhost`, sin `x-forwarded-for`): lo que entra por ngrok recibe 403.\n\n**30-nov-2026 (VPS):** ya no es solo desde este PC: pide la clave del panel (encabezado `x-panel-clave`) y solo acepta chats `prueba-...`.",
         "height": 390,
         "width": 620,
         "color": 4
@@ -36,12 +36,19 @@
         "httpMethod": "POST",
         "path": "wings/prueba-bot",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PANEL_CLAVE",
+          "name": "Wings panel (clave)"
+        }
       }
     },
     {
       "id": "f3b5d7e9-0003-4a1c-9b3d-7e9b1d3f5a03",
-      "name": "¿Desde este PC?",
+      "name": "¿Chat de prueba?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
@@ -59,7 +66,7 @@
           "conditions": [
             {
               "id": "b5d7f9a1-0001-4c3e-9d5f-9a1b3c5d7e01",
-              "leftValue": "={{ /^(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test($json.headers?.host ?? '') && !$json.headers?.['x-forwarded-for'] && /^prueba-[a-z0-9-]{1,40}$/.test($json.body?.chat ?? '') }}",
+              "leftValue": "={{ /^prueba-[a-z0-9-]{1,40}$/.test($json.body?.chat ?? '') }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -84,9 +91,9 @@
       ],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: false, error: 'solo_local', mensaje: 'Este endpoint solo acepta llamadas desde el PC de n8n, con chat prueba-...' }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'no_prueba', mensaje: 'Solo acepta chats prueba-...' }) }}",
         "options": {
-          "responseCode": 403
+          "responseCode": 400
         }
       }
     },
@@ -712,25 +719,7 @@
       "main": [
         [
           {
-            "node": "¿Desde este PC?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "¿Desde este PC?": {
-      "main": [
-        [
-          {
-            "node": "¿Ver sesión?",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Rechazar",
+            "node": "¿Chat de prueba?",
             "type": "main",
             "index": 0
           }
@@ -858,6 +847,24 @@
         [
           {
             "node": "Responder seguimiento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Chat de prueba?": {
+      "main": [
+        [
+          {
+            "node": "¿Ver sesión?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rechazar",
             "type": "main",
             "index": 0
           }
